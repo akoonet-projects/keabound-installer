@@ -24,4 +24,4 @@ jobs:
       - name: Keabound dans un vrai LXC non privilegie
         run: sudo bash tests/lxc.sh
       - if: failure()
-        run: sudo incus exec keabound -- journalctl -n 150 --no-pager
+        run: sudo incus exec keabound -- journalctl -u unbound -u keabound-gui -u kea-dhcp4-server -u kea-dhcp6-server -u ssh -n 60 --no-pager

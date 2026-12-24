@@ -132,8 +132,8 @@ U
 ${HOTE6:+   local-data: "$NOM.$DOMAINE AAAA $HOTE6"
 }   local-data-ptr: "$HOTE $NOM.$DOMAINE"
 U
+  systemctl enable -q unbound; systemctl restart unbound || true     # cree aussi la cle DNSSEC racine
   unbound-checkconf >/dev/null
-  systemctl enable -q unbound; systemctl restart unbound
   attendre 20 unbound-control status || stop "Unbound ne démarre pas : journalctl -u unbound" "Unbound does not start: journalctl -u unbound"
 fi
 
