@@ -1,0 +1,163 @@
+#!/bin/bash
+# Commande d'administration de Keabound, dans le conteneur
+set -euo pipefail
+umask 022
+export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+
+ARCHIVE=https://codeload.github.com/akoonet-projects/keabound/tar.gz/refs/heads/main
+OPT=/opt/keabound DONNEES=/var/lib/keabound SAUVEGARDES=/var/backups/keabound GARDE=5
+[ "$(id -u)" = 0 ] || { echo "root ?" >&2; exit 1; }
+# shellcheck source=/dev/null
+. /etc/keabound/keabound.conf
+HOTE=${IP%/*}
+t() { if [ "$LANGUE" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+dire() { t "$1" "$2"; echo; }
+stop() { t "ERREUR : $1" "ERROR: $2" >&2; echo >&2; exit 1; }
+gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec ../venv/bin/python app.py "$@"' _ "$@"; }
+dhcp_gui() {   # $1 = contenu de dhcp.json, le reglage « serveur DHCP » d'unbound-gui
+  runuser -u keabound -- sh -c 'umask 077; printf "%s\n" "$1" > "$2.neuf" && mv "$2.neuf" "$2"' _ "$1" "$DONNEES/dhcp.json"
+}
+
+aide() {
+  dire "Keabound $(cat $OPT/VERSION)
+
+  keabound status              état des services
+  keabound test                vérifie la résolution DNS et DNSSEC
+  keabound dhcp on [--force]   démarre Kea, après avoir cherché un autre DHCP
+  keabound dhcp off            arrête Kea
+  keabound password            change le mot de passe du compte admin
+  keabound backup              sauvegarde la configuration et les données
+  keabound restore FICHIER     remet une sauvegarde en place
+  keabound update [DOSSIER]    sauvegarde, puis met à jour Debian et Keabound" \
+"Keabound $(cat $OPT/VERSION)
+
+  keabound status              state of the services
+  keabound test                checks DNS resolution and DNSSEC
+  keabound dhcp on [--force]   starts Kea, after looking for another DHCP server
+  keabound dhcp off            stops Kea
+  keabound password            changes the admin password
+  keabound backup              backs up configuration and data
+  keabound restore FILE        restores a backup
+  keabound update [FOLDER]     backs up, then updates Debian and Keabound"
+}
+
+etat() {
+  local s
+  echo "Keabound $(cat $OPT/VERSION) - http://$HOTE:8053"
+  for s in unbound keabound-gui ssh kea-dhcp4-server ${PLAGE6:+kea-dhcp6-server}; do
+    printf '  %-18s %s\n' "$s" "$(systemctl is-active "$s" || true)"
+  done
+  gui agents || true
+}
+
+tester() {
+  $OPT/gui/venv/bin/python -I - "$HOTE" "$(hostname -s).$DOMAINE" <<'PY'
+import sys
+import dns.flags, dns.message, dns.query, dns.rcode
+hote, local = sys.argv[1:]
+rates = 0
+def essai(titre, nom, attendu):
+    global rates
+    try:
+        r = dns.query.udp_with_fallback(dns.message.make_query(nom, 'A', want_dnssec=True), hote, timeout=8)[0]
+        ok = attendu(r)
+        texte = dns.rcode.to_text(r.rcode())
+    except Exception as e:
+        ok, texte = False, type(e).__name__
+    rates += not ok
+    print(f"  {'OK ' if ok else 'NON'}  {titre} : {nom} -> {texte}")
+essai('local', local, lambda r: hote in str(r.answer))
+essai('Internet', 'deb.debian.org', lambda r: bool(r.answer))
+essai('DNSSEC', 'internetsociety.org', lambda r: bool(r.answer) and bool(r.flags & dns.flags.AD))
+essai('DNSSEC (faux / bogus)', 'dnssec-failed.org', lambda r: r.rcode() == dns.rcode.SERVFAIL)
+sys.exit(rates > 0)
+PY
+}
+
+dhcp() {
+  local v autres cle
+  case "${1:-}" in
+    on)
+      for v in 4 ${PLAGE6:+6}; do
+        runuser -u _kea -- "kea-dhcp$v" -t "/etc/kea/kea-dhcp$v.conf" >/dev/null || stop "configuration refusée par Kea : /etc/kea/kea-dhcp$v.conf" "configuration rejected by Kea: /etc/kea/kea-dhcp$v.conf"
+      done
+      if [ "${2:-}" != --force ]; then
+        dire "Recherche d'un autre serveur DHCP (5 secondes)..." "Looking for another DHCP server (5 seconds)..."
+        if ! autres=$(python3 -I $OPT/cherche-dhcp.py "$CARTE" "$HOTE"); then stop "recherche impossible. Pour démarrer quand même : keabound dhcp on --force" "search failed. To start anyway: keabound dhcp on --force"; fi
+        [ -z "$autres" ] || stop "un autre serveur DHCP répond : $(tr '\n' ' ' <<<"$autres"). Arrêtez-le d'abord. Pour démarrer quand même : keabound dhcp on --force" "another DHCP server answers: $(tr '\n' ' ' <<<"$autres"). Stop it first. To start anyway: keabound dhcp on --force"
+      fi
+      for v in 4 ${PLAGE6:+6}; do systemctl enable -q "kea-dhcp$v-server"; systemctl restart "kea-dhcp$v-server"; done
+      sleep 2
+      for v in 4 ${PLAGE6:+6}; do systemctl is-active -q "kea-dhcp$v-server" || stop "Kea ne démarre pas : journalctl -u kea-dhcp$v-server" "Kea does not start: journalctl -u kea-dhcp$v-server"; done
+      cle=$(cat $DONNEES/ssh/id_ed25519.pub)
+      bash $OPT/gui/server/setup-dhcp.sh "$cle" "$HOTE"
+      dhcp_gui "{\"hote\": \"$HOTE\", \"port\": 22}"
+      dire "DHCP démarré : $PLAGE${PLAGE6:+, $PLAGE6}" "DHCP started: $PLAGE${PLAGE6:+, $PLAGE6}" ;;
+    off)
+      systemctl disable -q --now kea-dhcp4-server kea-dhcp6-server
+      if grep -qs "\"$HOTE\"" $DONNEES/dhcp.json; then dhcp_gui null; fi
+      dire "DHCP arrêté." "DHCP stopped." ;;
+    *) aide; exit 1 ;;
+  esac
+}
+
+sauvegarder() {
+  local f
+  install -d -m 700 $SAUVEGARDES
+  f="$SAUVEGARDES/keabound-$(date +%Y%m%d-%H%M%S).tar.gz"
+  systemctl stop keabound-gui           # base de donnees au repos
+  if ! (umask 077; tar -C / -czf "$f" etc/unbound etc/kea etc/keabound var/lib/keabound var/lib/kea); then
+    systemctl start keabound-gui; rm -f "$f"; stop "sauvegarde impossible" "backup failed"
+  fi
+  systemctl start keabound-gui
+  find $SAUVEGARDES -name 'keabound-*.tar.gz' | sort -r | tail -n +$((GARDE + 1)) | xargs -r rm -f
+  dire "Sauvegarde : $f" "Backup: $f"
+}
+
+restaurer() {
+  local f=${1:-} tmp v
+  [ -f "$f" ] || stop "fichier introuvable : $f" "file not found: $f"
+  tmp=$(mktemp -d)
+  tar -xzpf "$f" -C "$tmp" || { rm -rf "$tmp"; stop "archive illisible" "unreadable archive"; }
+  # shellcheck source=/dev/null
+  if [ "$(. "$tmp/etc/keabound/keabound.conf" 2>/dev/null && echo "$IP")" != "$IP" ]; then rm -rf "$tmp"; stop "cette sauvegarde vient d'un conteneur qui a une autre adresse" "this backup comes from a container with another address"; fi
+  sauvegarder
+  systemctl stop keabound-gui
+  for v in etc/unbound etc/kea etc/keabound var/lib/keabound var/lib/kea; do
+    find "/$v" -mindepth 1 -delete; cp -a "$tmp/$v/." "/$v/"
+  done
+  rm -rf "$tmp"
+  unbound-checkconf >/dev/null
+  systemctl restart unbound keabound-gui
+  for v in 4 6; do if systemctl is-active -q "kea-dhcp$v-server"; then systemctl restart "kea-dhcp$v-server"; fi; done
+  dire "Sauvegarde remise en place." "Backup restored."
+}
+
+mettre_a_jour() {
+  local src=${1:-} tmp=""
+  if [ -z "$src" ]; then
+    tmp=$(mktemp -d)
+    curl -fsSL "$ARCHIVE" | tar -xz -C "$tmp" --strip-components=1 || { rm -rf "$tmp"; stop "téléchargement impossible (dépôt privé ? keabound update DOSSIER)" "download failed (private repository? keabound update FOLDER)"; }
+    src=$tmp
+  fi
+  [ -f "$src/install.sh" ] && [ -f "$src/VERSION" ] || stop "$src ne contient pas Keabound" "$src does not contain Keabound"
+  echo "Keabound $(cat $OPT/VERSION) -> $(cat "$src/VERSION")"
+  sauvegarder
+  bash "$src/install.sh"
+  [ -z "$tmp" ] || rm -rf "$tmp"
+}
+
+# Tout est lu avant d'etre lance : « update » remplace ce fichier
+main() {
+  case "${1:-}" in
+    status|statut) etat ;;
+    test) tester ;;
+    dhcp) dhcp "${@:2}" ;;
+    password|motdepasse) gui motdepasse ;;
+    backup|sauvegarde) sauvegarder ;;
+    restore|restaurer) restaurer "${2:-}" ;;
+    update|maj) mettre_a_jour "${2:-}" ;;
+    *) aide ;;
+  esac
+}
+main "$@"; exit

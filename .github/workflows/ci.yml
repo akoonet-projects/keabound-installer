@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: shellcheck proxmox.sh install.sh keabound tests/*.sh
+      - run: sudo bash tests/proxmox.sh
+      - name: Installer Incus
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q incus bind9-dnsutils
+          sudo incus admin init --minimal
+          sudo iptables -P FORWARD ACCEPT      # Docker, present ici, bloque les autres ponts
+      - name: Keabound dans un vrai LXC non privilegie
+        run: sudo bash tests/lxc.sh
+      - if: failure()
+        run: sudo incus exec keabound -- journalctl -n 150 --no-pager
