@@ -126,12 +126,13 @@ ${RESEAU6:+  access-control: $RESEAU6 allow
   # "yes" est necessaire pour la page « Sites demandes » d'unbound-gui
   log-replies: no
 U
-  [ -f /etc/unbound/a-records.conf ] || cat > /etc/unbound/a-records.conf <<U
-   local-zone: "$NOM.$DOMAINE" transparent
-   local-data: "$NOM.$DOMAINE A $HOTE"
-${HOTE6:+   local-data: "$NOM.$DOMAINE AAAA $HOTE6"
-}   local-data-ptr: "$HOTE $NOM.$DOMAINE"
-U
+  if [ ! -f /etc/unbound/a-records.conf ]; then
+    { echo "   local-zone: \"$NOM.$DOMAINE\" transparent"
+      echo "   local-data: \"$NOM.$DOMAINE A $HOTE\""
+      [ -z "$HOTE6" ] || echo "   local-data: \"$NOM.$DOMAINE AAAA $HOTE6\""
+      echo "   local-data-ptr: \"$HOTE $NOM.$DOMAINE\""
+    } > /etc/unbound/a-records.conf
+  fi
   systemctl enable -q unbound; systemctl restart unbound || true     # cree aussi la cle racine, tiree de dns-root-data
   unbound-checkconf >/dev/null
   attendre 20 unbound-control status || stop "Unbound ne démarre pas : journalctl -u unbound" "Unbound does not start: journalctl -u unbound"
