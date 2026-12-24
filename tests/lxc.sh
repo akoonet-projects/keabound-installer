@@ -42,14 +42,16 @@ grep -q "$R.1" /tmp/refus
 incus network set kb0 ipv4.dhcp=false ipv6.dhcp=false
 ici keabound dhcp on
 ici keabound status | contient 'Serveur DHCP : agent à jour'
-curl -fs -b /tmp/c http://$R.53:8053/api/dhcp | contient "$R.0/24"
+page_dhcp() { curl -fs -b /tmp/c http://$R.53:8053/api/dhcp | tee /tmp/dhcp.json | python3 -c 'import json, sys; r = json.load(sys.stdin); assert r["type"] == "kea" and not r["erreur"] and not r["alertes"] and r["droits"], r; assert len(r["appareils"]) >= int(sys.argv[1]), r' "$1"; }
+page_dhcp 0
 
 titre "Un vrai client recoit une adresse de Kea, et son DNS"
 incus launch images:debian/13 client -n kb0
 for _ in $(seq 40); do if incus exec client -- ip -4 addr show eth0 | contient -E "$R\.1[0-4][0-9]/"; then break; fi; sleep 1; done
 incus exec client -- ip -4 addr show eth0 | grep -E "$R\.1[0-4][0-9]/"
 incus exec client -- getent hosts keabound.maison.lan | contient "$R.53\|fd66::53"
-ici grep -q "$R.1" /var/lib/kea/kea-leases4.csv
+ici grep "$R.1" /var/lib/kea/kea-leases4.csv
+page_dhcp 1
 
 titre "Redemarrage du conteneur"
 incus restart keabound
