@@ -40,7 +40,7 @@ etape "Paquets Debian" "Debian packages"
 POLITIQUE=/usr/sbin/policy-rc.d
 if [ -z "$MAJ" ] && [ ! -e $POLITIQUE ]; then printf '#!/bin/sh\nexit 101\n' > $POLITIQUE; chmod 755 $POLITIQUE; trap 'rm -f $POLITIQUE' EXIT; fi
 apt-get update -q
-apt-get install -y -q --no-install-recommends unbound kea-dhcp4-server kea-dhcp6-server openssh-server openssh-client sudo git \
+apt-get install -y -q --no-install-recommends unbound dns-root-data kea-dhcp4-server kea-dhcp6-server openssh-server openssh-client sudo git \
   curl ca-certificates iproute2 procps python3 python3-venv
 [ -z "$MAJ" ] || apt-get upgrade -y -q
 if [ -z "$MAJ" ]; then rm -f $POLITIQUE; trap - EXIT; fi
@@ -132,7 +132,7 @@ U
 ${HOTE6:+   local-data: "$NOM.$DOMAINE AAAA $HOTE6"
 }   local-data-ptr: "$HOTE $NOM.$DOMAINE"
 U
-  systemctl enable -q unbound; systemctl restart unbound || true     # cree aussi la cle DNSSEC racine
+  systemctl enable -q unbound; systemctl restart unbound || true     # cree aussi la cle racine, tiree de dns-root-data
   unbound-checkconf >/dev/null
   attendre 20 unbound-control status || stop "Unbound ne démarre pas : journalctl -u unbound" "Unbound does not start: journalctl -u unbound"
 fi
