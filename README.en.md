@@ -2,7 +2,7 @@
 
 [Français](README.md) · **English**
 
-A ready-to-use DNS and DHCP server for Proxmox VE. One command creates a Debian 13 LXC container with:
+A ready-to-use DNS and DHCP server, for Proxmox VE or for a Debian 13 machine. One command creates an LXC container, or sets up your machine, with:
 
 - **[Unbound](https://nlnetlabs.nl/projects/unbound/)**: recursive DNS resolver, with DNSSEC;
 - **[Kea](https://www.isc.org/kea/)**: DHCP server, for IPv4 and, if you want it, IPv6;
@@ -13,7 +13,7 @@ A ready-to-use DNS and DHCP server for Proxmox VE. One command creates a Debian 
 - **Use at your own risk.** Keabound is provided as is, without any warranty. The author accepts no liability for bugs, service outages, data loss or any other damage related to its use.
 - **Independent project.** The author is not affiliated with NLnet Labs (Unbound), ISC (Kea) or Proxmox. These names are only used to identify the software involved.
 
-## Installation
+## Installation on Proxmox
 
 You need Proxmox VE on an amd64 processor, with a Debian 13 template available, a free static IPv4 address and Internet access.
 
@@ -47,9 +47,28 @@ LANGUE=en OUI=1 IP=192.168.1.53/24 PASSERELLE=192.168.1.1 DOMAINE=home.lan bash 
 
 The container is unprivileged, with 2 cores, 2 GB of memory and 8 GB of disk.
 
+## Installation on Debian
+
+For a physical or virtual machine. You need a **dedicated** Debian 13, without Unbound or Kea, on amd64 or arm64, with its static IPv4 address already set. As root:
+
+```bash
+apt install -y curl
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound/main/debian.sh)"
+```
+
+As long as this repository is private, copy the whole folder to the machine, then run `bash debian.sh` in it.
+
+The script suggests the machine's own address and gateway, and asks for the local domain and the DHCP range. It stops without changing anything if the address comes from a DHCP server, if port 53 or 8053 is already in use, or if SSH restricts the allowed accounts without accepting `unboundgui`.
+
+Without questions: `LANGUE=en OUI=1 DOMAINE=home.lan bash debian.sh`. Other variables: `IP`, `PASSERELLE`, `PLAGE`, `IP6`, `PLAGE6`.
+
+- Plan for 2 cores, 2 GB of memory and 8 GB of disk.
+- The script does not change your firewall. If there is one, open ports 53 (UDP and TCP), 67 (UDP) and 8053 (TCP) to the local network, plus 547 (UDP) for DHCPv6. The machine must also be able to reach itself over SSH.
+- `keabound update` updates all the packages of the machine.
+
 ## Starting DHCP
 
-**Kea is ready but stopped**, because two DHCP servers on the same network interfere with each other. Stop the old one, then in the container:
+**Kea is ready but stopped**, because two DHCP servers on the same network interfere with each other. Stop the old one, then on the Keabound server, as root:
 
 ```bash
 keabound dhcp on
@@ -63,7 +82,7 @@ For IPv6, your router must tell devices to use DHCPv6 (the "Managed" flag in its
 
 ## Commands
 
-In the container (`pct enter ID`):
+As root, in the container (`pct enter ID`) or on the Debian machine:
 
 | Command | Purpose |
 |---|---|
@@ -96,7 +115,7 @@ Only update unbound-gui this way: here it runs without Docker, and its own `inst
 - **Firewall**: Unbound queries Internet servers directly. The container must be allowed out to port 53, UDP and TCP, on any address.
 - **Private addresses**: a private address returned by an Internet DNS server is removed from the answer (protection against DNS rebinding). If one of your public domains points to an internal address, declare it as a local name, or add `private-domain: "example.com"` to the `server:` section of `/etc/unbound/unbound.conf`.
 - **Requested sites**: this page needs `log-replies: yes` in `/etc/unbound/unbound.conf`. It is off by default, because this log shows everyone's browsing.
-- **Changing the container's address** is not supported: install a new one.
+- **Changing the server's address** is not supported: it has to be reinstalled.
 - **Memory**: 2 GB is enough for common blocklists. Beyond a million domains, plan for 3 to 4 GB.
 
 ## Security
@@ -108,4 +127,18 @@ Only update unbound-gui this way: here it runs without Docker, and its own `inst
 
 ## Uninstalling
 
-On the Proxmox host: `pct stop ID && pct destroy ID`. Put another DNS and DHCP server in service first.
+Put another DNS and DHCP server in service first.
+
+On the Proxmox host: `pct stop ID && pct destroy ID`.
+
+On Debian, as root (**this also deletes the configuration, data and backups**):
+
+```bash
+bash /opt/keabound/gui/server/setup.sh --uninstall
+bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
+systemctl disable --now keabound-gui
+apt purge unbound kea-dhcp4-server kea-dhcp6-server kea-common
+rm -rf /opt/keabound /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
+userdel keabound
+systemctl daemon-reload
+```

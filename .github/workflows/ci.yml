@@ -8,20 +8,24 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: shellcheck -S warning proxmox.sh install.sh keabound tests/*.sh
+      - run: shellcheck -S warning proxmox.sh debian.sh install.sh keabound tests/*.sh
       - run: sudo bash tests/proxmox.sh
       - name: Installer Incus
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q incus bind9-dnsutils
+          sudo apt-get install -y -q incus qemu-system-x86 ovmf bind9-dnsutils
           sudo incus admin init --minimal
           sudo iptables -P FORWARD ACCEPT      # Docker, present ici, bloque les autres ponts
       - name: Keabound dans un vrai LXC non privilegie
         run: sudo bash tests/lxc.sh
+      - name: Keabound sur une machine virtuelle Debian
+        run: sudo bash tests/vm.sh
+      - if: failure()
+        run: sudo incus exec debian -- journalctl -u unbound -u keabound-gui -u kea-dhcp4-server -u ssh -n 60 --no-pager
       - if: failure()
         run: sudo incus exec keabound -- journalctl -u unbound -u keabound-gui -u kea-dhcp4-server -u kea-dhcp6-server -u ssh -n 60 --no-pager

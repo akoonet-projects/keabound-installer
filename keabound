@@ -91,7 +91,8 @@ dhcp() {
       for v in 4 ${PLAGE6:+6}; do systemctl is-active -q "kea-dhcp$v-server" || stop "Kea ne démarre pas : journalctl -u kea-dhcp$v-server" "Kea does not start: journalctl -u kea-dhcp$v-server"; done
       cle=$(cat $DONNEES/ssh/id_ed25519.pub)
       bash $OPT/gui/server/setup-dhcp.sh "$cle" "$HOTE"
-      dhcp_gui "{\"hote\": \"$HOTE\", \"port\": 22}"
+      v=$(sed -n 's/^SERVEURS=[^,]*@\([0-9]*\).*/\1/p' /etc/keabound/gui.env)      # port de SSH
+      dhcp_gui "{\"hote\": \"$HOTE\", \"port\": ${v:-22}}"
       dire "DHCP démarré : $PLAGE${PLAGE6:+, $PLAGE6}" "DHCP started: $PLAGE${PLAGE6:+, $PLAGE6}" ;;
     off)
       systemctl disable -q --now kea-dhcp4-server kea-dhcp6-server

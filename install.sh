@@ -1,6 +1,6 @@
 #!/bin/bash
-# Installe ou met a jour Keabound dans un Debian 13 dedie. Appele par proxmox.sh et
-# par « keabound update ». Seul, il prend l'adresse actuelle de la machine :
+# Installe ou met a jour Keabound dans un Debian 13 dedie. Appele par proxmox.sh,
+# debian.sh et « keabound update ». Seul, il prend l'adresse actuelle de la machine :
 #   DOMAINE=maison.lan PLAGE=192.168.1.100-192.168.1.199 bash install.sh
 set -euo pipefail
 umask 022
@@ -213,12 +213,15 @@ fi
 id keabound >/dev/null 2>&1 || useradd --system --home-dir "$DONNEES" --shell /usr/sbin/nologin keabound
 install -d -m 700 -o keabound -g keabound "$DONNEES"
 if [ ! -f "$ETC/gui.env" ]; then
+  # SSH peut ecouter sur un autre port que 22
+  mkdir -p /run/sshd
+  PORT_SSH=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { p = p ? p : $2 } END { print p ? p : 22 }')
   cat > "$ETC/gui.env" <<E
 # Reglages d'unbound-gui. Ensuite : systemctl restart keabound-gui
 DATA=$DONNEES
 PORT=8053
 PORT_WEB=8053
-SERVEURS=$NOM=$HOTE
+SERVEURS=$NOM=$HOTE@$PORT_SSH
 IP_DOCKER=$HOTE
 HEURE_LISTES=4
 MESURE_MINUTES=5
