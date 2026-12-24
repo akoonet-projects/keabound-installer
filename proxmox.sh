@@ -59,7 +59,7 @@ fin() {
 
 main() {
   [ "$(id -u)" = 0 ] || stop "à lancer en root" "run this as root"
-  if ! command -v pct >/dev/null || ! command -v pveam >/dev/null; then stop "à lancer sur l'hôte Proxmox VE" "run this on the Proxmox VE host"; fi
+  if ! command -v pct >/dev/null || ! command -v pveam >/dev/null; then stop "à lancer sur l'hôte Proxmox VE. Sur un Debian ordinaire : debian.sh" "run this on the Proxmox VE host. On an ordinary Debian: debian.sh"; fi
   [ "$(uname -m)" = x86_64 ] || stop "seul amd64 est prévu" "only amd64 is supported"
 
   demander LANGUE "Langue / Language (fr, en)" fr est_langue
@@ -139,4 +139,5 @@ main() {
   echo
   dire "Pour entrer dans le conteneur : pct enter $CTID" "To enter the container: pct enter $CTID"
 }
-main "$@"
+# debian.sh reprend les fonctions de ce fichier, sans rien lancer
+if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then main "$@"; fi
