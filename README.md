@@ -2,7 +2,7 @@
 
 **Français** · [English](README.en.md)
 
-Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE ou pour un Debian 13. Une commande crée un conteneur LXC, ou prépare votre machine, avec :
+Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE, Debian 13 ou Alpine Linux. Une commande crée un conteneur LXC, ou prépare votre machine, avec :
 
 - **[Unbound](https://nlnetlabs.nl/projects/unbound/)** : résolveur DNS récursif, avec DNSSEC ;
 - **[Kea](https://www.isc.org/kea/)** : serveur DHCP, en IPv4 et, si vous le souhaitez, en IPv6 ;
@@ -15,7 +15,7 @@ Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE ou pour un Debian 13. 
 
 ## Installation sur Proxmox
 
-Il faut Proxmox VE sur un processeur amd64, avec un modèle Debian 13 disponible, une adresse IPv4 fixe libre et un accès à Internet.
+Il faut Proxmox VE sur un processeur amd64, avec un modèle Debian 13 ou Alpine (3.23 ou plus récent) disponible, une adresse IPv4 fixe libre et un accès à Internet.
 
 Sur l'hôte Proxmox, en root :
 
@@ -29,6 +29,7 @@ Le script pose ses questions, puis affiche l'adresse de l'interface et le mot de
 
 | Question | Valeur proposée |
 |---|---|
+| Système | `debian` (ou `alpine`, plus léger) |
 | Numéro et nom du conteneur | le prochain libre, `keabound` |
 | Pont réseau et VLAN | celui de l'hôte, sans VLAN |
 | Adresse IPv4 et passerelle | aucune adresse, passerelle de l'hôte |
@@ -43,7 +44,7 @@ Pour ne répondre à aucune question :
 OUI=1 IP=192.168.1.53/24 PASSERELLE=192.168.1.1 DOMAINE=maison.lan bash proxmox.sh
 ```
 
-Autres variables : `CTID`, `NOM`, `PONT`, `VLAN`, `STOCKAGE`, `PLAGE`, `IP6`, `PASSERELLE6`, `PLAGE6`, `LANGUE`.
+Autres variables : `SYSTEME`, `CTID`, `NOM`, `PONT`, `VLAN`, `STOCKAGE`, `PLAGE`, `IP6`, `PASSERELLE6`, `PLAGE6`, `LANGUE`.
 
 Le conteneur est non privilégié, avec 2 cœurs, 2 Go de mémoire et 8 Go de disque.
 
@@ -65,6 +66,27 @@ Sans questions : `OUI=1 DOMAINE=maison.lan bash debian.sh`. Autres variables : `
 - Prévoyez 2 cœurs, 2 Go de mémoire et 8 Go de disque.
 - Le script ne change pas votre pare-feu. S'il y en a un, ouvrez au réseau local les ports 53 (UDP et TCP), 67 (UDP) et 8053 (TCP), plus 547 (UDP) pour DHCPv6. La machine doit aussi pouvoir se joindre elle-même en SSH.
 - `keabound update` met à jour tous les paquets de la machine.
+
+## Installation sur Alpine
+
+Pour une machine physique ou virtuelle, avec un Alpine 3.23 ou plus récent **dédié** et une adresse IPv4 fixe déjà réglée. En root :
+
+```sh
+sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound/main/alpine.sh)"
+```
+
+Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lancez `sh alpine.sh` dans ce dossier. Les questions, les variables, les ports à ouvrir et les commandes `keabound` sont les mêmes que sur Debian.
+
+| | Debian | Alpine |
+|---|---|---|
+| Services | `systemctl restart NOM` | `rc-service NOM restart` |
+| Kea | `kea-dhcp4-server` | `kea-dhcp4` |
+| Journal d'Unbound | `journalctl -u unbound` | `/var/log/unbound/unbound.log` |
+| Journal de Kea | `journalctl -u kea-dhcp4-server` | `/var/log/messages` |
+| Journal d'unbound-gui | `journalctl -u keabound-gui` | `/var/log/keabound-gui.log` |
+
+- Les versions d'Unbound et de Kea sont celles de votre Alpine, souvent plus récentes que celles de Debian.
+- `keabound update` reste dans la même version d'Alpine. Avant de passer à la suivante, faites une sauvegarde ; relancez ensuite `keabound update`, car Python change de version.
 
 ## Démarrer le DHCP
 
@@ -88,7 +110,7 @@ En IPv6, c'est votre routeur qui doit indiquer aux appareils d'utiliser DHCPv6 (
 
 ## Commandes
 
-En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine Debian :
+En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine :
 
 | Commande | Rôle |
 |---|---|
@@ -100,7 +122,7 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine Debian :
 | `keabound password` | change le mot de passe du compte `admin` |
 | `keabound backup` | sauvegarde dans `/var/backups/keabound` (les 5 dernières sont gardées) |
 | `keabound restore FICHIER` | remet une sauvegarde en place |
-| `keabound update` | sauvegarde, puis met à jour Debian, unbound-gui et Keabound |
+| `keabound update` | sauvegarde, puis met à jour le système, unbound-gui et Keabound |
 
 `keabound update DOSSIER` prend les fichiers dans un dossier au lieu de GitHub.
 
@@ -149,4 +171,15 @@ apt purge unbound kea-dhcp4-server kea-dhcp6-server kea-common
 rm -rf /opt/keabound /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
 userdel keabound
 systemctl daemon-reload
+```
+
+Sur Alpine, en root (**même effet**) :
+
+```sh
+bash /opt/keabound/gui/server/setup.sh --uninstall
+bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
+for s in keabound-gui unbound kea-dhcp4 kea-dhcp6; do rc-service --ifstarted $s stop; rc-update del $s default || true; done
+apk del unbound kea-dhcp4 kea-dhcp6
+rm -rf /opt/keabound /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /usr/local/sbin/keabound
+userdel keabound
 ```

@@ -1,28 +1,37 @@
 #!/bin/bash
-# Test de bout en bout dans un vrai LXC Debian 13 non privilegie (Incus).
+# Test de bout en bout dans un vrai LXC non privilegie (Incus) : tests/lxc.sh debian/13, ou alpine/3.25
 # A lancer sur une machine jetable, en root, avec Incus initialise.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+IMAGE=${1:-debian/13}; SYS=${IMAGE%%/*}
 R=10.66.0
 ici() { incus exec keabound -- "$@"; }
 contient() { grep "$@" >/dev/null; }     # lit tout, contrairement a grep -q
 titre() { echo; echo "### $1"; }
 incus network create kb0 ipv4.address=$R.1/24 ipv4.nat=true ipv6.address=fd66::1/64 ipv6.nat=true ipv4.dhcp.ranges=$R.200-$R.250
-incus launch images:debian/13 keabound -c security.nesting=true -c limits.memory=2GiB -n kb0
+incus launch "images:$IMAGE" keabound -c security.nesting=true -c limits.memory=2GiB -n kb0
+if [ "$SYS" = debian ]; then
 ici sh -c 'until systemctl is-system-running 2>/dev/null | grep -qE "running|degraded"; do sleep 1; done'
 # Adresse fixe, comme dans Proxmox
 ici sh -c "rm -f /etc/systemd/network/*; printf '[Match]\nName=eth0\n[Network]\nAddress=$R.53/24\nAddress=fd66::53/64\nGateway=$R.1\nDNS=$R.1\nIPv6AcceptRA=no\n' > /etc/systemd/network/eth0.network; systemctl restart systemd-networkd"
-for _ in $(seq 30); do if ici getent hosts deb.debian.org >/dev/null; then break; fi; sleep 1; done
+else
+  sleep 10
+  ici sh -c "printf 'auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet static\n  address $R.53/24\n  gateway $R.1\niface eth0 inet6 static\n  address fd66::53/64\n' > /etc/network/interfaces; echo nameserver $R.1 > /etc/resolv.conf"
+  incus restart keabound; sleep 5
+  for _ in $(seq 30); do if ici getent hosts dl-cdn.alpinelinux.org >/dev/null; then break; fi; sleep 1; done
+  ici apk add -q bash
+fi
+for _ in $(seq 30); do if ici getent hosts github.com >/dev/null; then break; fi; sleep 1; done
 [ "$(ici cat /proc/self/uid_map | awk '{print $2}')" != 0 ]          # bien non privilegie
 ici mkdir -p /root/k /etc/keabound
-tar -cz VERSION install.sh keabound cherche-dhcp.py | ici tar -xz -C /root/k --no-same-owner
+tar -cz VERSION install.sh services.sh keabound cherche-dhcp.py | ici tar -xz -C /root/k --no-same-owner
 printf '%s\n' "IP=$R.53/24" "PASSERELLE=$R.1" DOMAINE=maison.lan "PLAGE=$R.100-$R.149" IP6=fd66::53/64 PLAGE6=fd66::1000-fd66::1fff LANGUE=fr | ici tee /etc/keabound/keabound.conf >/dev/null
 
 titre "Installation"
 ici bash /root/k/install.sh | tee /tmp/install.log
 MDP=$(sed -n 's/.*Mot de passe : //p' /tmp/install.log); [ ${#MDP} = 20 ]
 ici keabound status
-if ici systemctl is-active kea-dhcp4-server; then echo 'Kea ne doit pas demarrer seul'; exit 1; fi
+if ici pgrep -x kea-dhcp4; then echo 'Kea ne doit pas demarrer seul'; exit 1; fi
 ici keabound test || echo '::warning::resolution Internet incomplete depuis cette machine'
 
 titre "DNS depuis le reseau, en IPv4 et IPv6"
@@ -54,7 +63,7 @@ ici grep "$R.1" /var/lib/kea/kea-leases4.csv
 page_dhcp 1
 
 titre "Rechargement et redemarrage de Kea"
-pid() { ici systemctl show -P MainPID kea-dhcp4-server; }
+pid() { ici pgrep -x kea-dhcp4; }
 bail() { incus exec client -- networkctl reconfigure eth0; for _ in $(seq 20); do sleep 1; if incus exec client -- ip -4 addr show eth0 | contient -E "$1"; then return 0; fi; done; return 1; }
 avant=$(pid)
 ici sed -i "s/$R.100 - $R.149/$R.160 - $R.169/" /etc/kea/kea-dhcp4.conf
@@ -78,6 +87,11 @@ ici keabound status | tee /tmp/etat
 [ "$(grep -c ' active$' /tmp/etat)" = 5 ]
 dig +short @$R.53 keabound.maison.lan | contient -x "$R.53"
 
+titre "Interface : redemarrer Unbound, et modifier les noms"
+ici sh -c 'runuser -u keabound -- ssh -q -i /var/lib/keabound/ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/keabound/ssh/known_hosts unboundgui@'$R.53' redemarrer' | contient redemarre
+dig +short @$R.53 keabound.maison.lan | contient -x "$R.53"
+ici sh -c 'runuser -u keabound -- ssh -q -i /var/lib/keabound/ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/keabound/ssh/known_hosts unboundgui@'$R.53' etat' | contient actif=oui
+
 titre "Mise a jour : les reglages restent, une sauvegarde est faite"
 ici sh -c 'echo "# essai" >> /etc/unbound/unbound.conf; sha256sum /etc/unbound/unbound.conf /etc/kea/*.conf /etc/keabound/gui.env > /root/avant'
 ici keabound update /root/k > /tmp/maj.log || { cat /tmp/maj.log; exit 1; }
@@ -95,8 +109,8 @@ ici keabound status | contient 'Agents à jour'
 titre "Arret du DHCP, et refus d'ecraser une machine existante"
 ici keabound dhcp off
 if ici keabound dhcp reload; then exit 1; fi
-if ici systemctl is-active kea-dhcp4-server kea-dhcp6-server; then exit 1; fi
+if ici pgrep "^kea-dhcp"; then exit 1; fi
 incus exec client -- sh -c 'apt-get install -y -q unbound >/dev/null 2>&1 || { sleep 5; apt-get update -q >/dev/null; apt-get install -y -q unbound >/dev/null; }'
-tar -cz install.sh VERSION keabound cherche-dhcp.py | incus exec client -- tar -xz -C /root
+tar -cz install.sh services.sh VERSION keabound cherche-dhcp.py | incus exec client -- tar -xz -C /root
 if incus exec client -- bash /root/install.sh; then exit 1; fi
 echo; echo 'Keabound : tout est OK'

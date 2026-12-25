@@ -7,13 +7,15 @@ export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 ARCHIVE=https://codeload.github.com/akoonet-projects/keabound/tar.gz/refs/heads/main
 OPT=/opt/keabound DONNEES=/var/lib/keabound SAUVEGARDES=/var/backups/keabound GARDE=5
 [ "$(id -u)" = 0 ] || { echo "root ?" >&2; exit 1; }
+# shellcheck source=services.sh
+. $OPT/services.sh
 # shellcheck source=/dev/null
 . /etc/keabound/keabound.conf
 HOTE=${IP%/*}
 t() { if [ "$LANGUE" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 dire() { t "$1" "$2"; echo; }
 stop() { t "ERREUR : $1" "ERROR: $2" >&2; echo >&2; exit 1; }
-gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec ../venv/bin/python app.py "$@"' _ "$@"; }
+gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec /opt/keabound/gui/venv/bin/python app.py "$@"' _ "$@"; }
 dhcp_gui() {   # $1 = contenu de dhcp.json, le reglage « serveur DHCP » d'unbound-gui
   runuser -u keabound -- sh -c 'umask 077; printf "%s\n" "$1" > "$2.neuf" && mv "$2.neuf" "$2"' _ "$1" "$DONNEES/dhcp.json"
 }
@@ -30,7 +32,7 @@ aide() {
   keabound password            change le mot de passe du compte admin
   keabound backup              sauvegarde la configuration et les données
   keabound restore FICHIER     remet une sauvegarde en place
-  keabound update [DOSSIER]    sauvegarde, puis met à jour Debian et Keabound" \
+  keabound update [DOSSIER]    sauvegarde, puis met à jour le système et Keabound" \
 "Keabound $(cat $OPT/VERSION)
 
   keabound status              state of the services
@@ -42,14 +44,14 @@ aide() {
   keabound password            changes the admin password
   keabound backup              backs up configuration and data
   keabound restore FILE        restores a backup
-  keabound update [FOLDER]     backs up, then updates Debian and Keabound"
+  keabound update [FOLDER]     backs up, then updates the system and Keabound"
 }
 
 etat() {
   local s
   echo "Keabound $(cat $OPT/VERSION) - http://$HOTE:8053"
-  for s in unbound keabound-gui ssh kea-dhcp4-server ${PLAGE6:+kea-dhcp6-server}; do
-    printf '  %-18s %s\n' "$s" "$(systemctl is-active "$s" || true)"
+  for s in unbound keabound-gui $SSHD dhcp4 ${PLAGE6:+dhcp6}; do
+    printf '  %-18s %s\n' "$(svc_nom "$s")" "$(svc_actif "$s" && echo active || echo inactive)"
   done
   gui agents || true
 }
@@ -81,27 +83,27 @@ PY
 dhcp_verifier() {   # Kea garde sa configuration en cours tant que le fichier est refuse
   local v r
   for v in 4 ${PLAGE6:+6}; do
-    r=$(runuser -u _kea -- "kea-dhcp$v" -t "/etc/kea/kea-dhcp$v.conf" 2>&1) || { echo "$r" >&2; stop "/etc/kea/kea-dhcp$v.conf est refusé par Kea. Rien n'a été changé" "/etc/kea/kea-dhcp$v.conf is rejected by Kea. Nothing was changed"; }
+    r=$(cd /; KEA_LOCKFILE_DIR=none runuser -u "$KEA" -- "/usr/sbin/kea-dhcp$v" -t "/etc/kea/kea-dhcp$v.conf" 2>&1) || { echo "$r" >&2; stop "/etc/kea/kea-dhcp$v.conf est refusé par Kea. Rien n'a été changé" "/etc/kea/kea-dhcp$v.conf is rejected by Kea. Nothing was changed"; }
   done
 }
 
 dhcp_actif() {
   local v
-  for v in 4 ${PLAGE6:+6}; do systemctl is-active -q "kea-dhcp$v-server" || return 1; done
+  for v in 4 ${PLAGE6:+6}; do svc_actif "dhcp$v" || return 1; done
 }
 
 dhcp_recharger() {
   local v debut r
   for v in 4 ${PLAGE6:+6}; do
-    debut=$(journalctl -u "kea-dhcp$v-server" -n 0 --show-cursor | sed -n 's/^-- cursor: //p')
-    systemctl kill -s HUP --kill-whom=main "kea-dhcp$v-server"
+    debut=$(journal_repere)
+    svc_hup "dhcp$v"
     r=""
     for _ in $(seq 20); do
       sleep 0.5
-      r=$(journalctl -u "kea-dhcp$v-server" -o cat ${debut:+--after-cursor="$debut"} | grep -E "DYNAMIC_RECONFIGURATION_(SUCCESS|FAIL)" | tail -1 || true)
+      r=$(journal_depuis "dhcp$v" "$debut" | grep -E "DYNAMIC_RECONFIGURATION_(SUCCESS|FAIL)" | tail -1 || true)
       [ -z "$r" ] || break
     done
-    [[ "$r" == *_SUCCESS* ]] || stop "Kea n'a pas confirmé le rechargement : journalctl -u kea-dhcp$v-server -n 30" "Kea did not confirm the reload: journalctl -u kea-dhcp$v-server -n 30"
+    [[ "$r" == *_SUCCESS* ]] || stop "Kea n'a pas confirmé le rechargement : $(journal_aide "dhcp$v")" "Kea did not confirm the reload: $(journal_aide "dhcp$v")"
   done
 }
 
@@ -115,9 +117,9 @@ dhcp() {
         if ! autres=$(python3 -I $OPT/cherche-dhcp.py "$CARTE" "$HOTE"); then stop "recherche impossible. Pour démarrer quand même : keabound dhcp on --force" "search failed. To start anyway: keabound dhcp on --force"; fi
         [ -z "$autres" ] || stop "un autre serveur DHCP répond : $(tr '\n' ' ' <<<"$autres"). Arrêtez-le d'abord. Pour démarrer quand même : keabound dhcp on --force" "another DHCP server answers: $(tr '\n' ' ' <<<"$autres"). Stop it first. To start anyway: keabound dhcp on --force"
       fi
-      for v in 4 ${PLAGE6:+6}; do systemctl enable -q "kea-dhcp$v-server"; systemctl restart "kea-dhcp$v-server"; done
+      for v in 4 ${PLAGE6:+6}; do svc_demarrage "dhcp$v" oui; svc "dhcp$v" restart; done
       sleep 2
-      for v in 4 ${PLAGE6:+6}; do systemctl is-active -q "kea-dhcp$v-server" || stop "Kea ne démarre pas : journalctl -u kea-dhcp$v-server" "Kea does not start: journalctl -u kea-dhcp$v-server"; done
+      for v in 4 ${PLAGE6:+6}; do svc_actif "dhcp$v" || stop "Kea ne démarre pas : $(journal_aide "dhcp$v")" "Kea does not start: $(journal_aide "dhcp$v")"; done
       cle=$(cat $DONNEES/ssh/id_ed25519.pub)
       bash $OPT/gui/server/setup-dhcp.sh "$cle" "$HOTE"
       v=$(sed -n 's/^SERVEURS=[^,]*@\([0-9]*\).*/\1/p' /etc/keabound/gui.env)      # port de SSH
@@ -130,13 +132,13 @@ dhcp() {
         dhcp_recharger
         dire "Nouvelle configuration DHCP chargée." "New DHCP configuration loaded."
       else
-        for v in 4 ${PLAGE6:+6}; do systemctl restart "kea-dhcp$v-server"; done
+        for v in 4 ${PLAGE6:+6}; do svc "dhcp$v" restart; done
         sleep 2
-        dhcp_actif || stop "Kea ne démarre pas : journalctl -u kea-dhcp4-server -n 30" "Kea does not start: journalctl -u kea-dhcp4-server -n 30"
+        dhcp_actif || stop "Kea ne démarre pas : $(journal_aide dhcp4)" "Kea does not start: $(journal_aide dhcp4)"
         dire "DHCP redémarré." "DHCP restarted."
       fi ;;
     off)
-      systemctl disable -q --now kea-dhcp4-server kea-dhcp6-server
+      for v in 4 6; do svc_demarrage "dhcp$v" non; if svc_actif "dhcp$v"; then svc "dhcp$v" stop; fi; done
       if grep -qs "\"$HOTE\"" $DONNEES/dhcp.json; then dhcp_gui null; fi
       dire "DHCP arrêté." "DHCP stopped." ;;
     *) aide; exit 1 ;;
@@ -147,11 +149,11 @@ sauvegarder() {
   local f
   install -d -m 700 $SAUVEGARDES
   f="$SAUVEGARDES/keabound-$(date +%Y%m%d-%H%M%S).tar.gz"
-  systemctl stop keabound-gui           # base de donnees au repos
+  svc keabound-gui stop           # base de donnees au repos
   if ! (umask 077; tar -C / -czf "$f" etc/unbound etc/kea etc/keabound var/lib/keabound var/lib/kea); then
-    systemctl start keabound-gui; rm -f "$f"; stop "sauvegarde impossible" "backup failed"
+    svc keabound-gui start; rm -f "$f"; stop "sauvegarde impossible" "backup failed"
   fi
-  systemctl start keabound-gui
+  svc keabound-gui start
   find $SAUVEGARDES -name 'keabound-*.tar.gz' | sort -r | tail -n +$((GARDE + 1)) | xargs -r rm -f
   dire "Sauvegarde : $f" "Backup: $f"
 }
@@ -164,14 +166,14 @@ restaurer() {
   # shellcheck source=/dev/null
   if [ "$(. "$tmp/etc/keabound/keabound.conf" 2>/dev/null && echo "$IP")" != "$IP" ]; then rm -rf "$tmp"; stop "cette sauvegarde vient d'un conteneur qui a une autre adresse" "this backup comes from a container with another address"; fi
   sauvegarder
-  systemctl stop keabound-gui
+  svc keabound-gui stop
   for v in etc/unbound etc/kea etc/keabound var/lib/keabound var/lib/kea; do
     find "/$v" -mindepth 1 -delete; cp -a "$tmp/$v/." "/$v/"
   done
   rm -rf "$tmp"
   unbound-checkconf >/dev/null
-  systemctl restart unbound keabound-gui
-  for v in 4 6; do if systemctl is-active -q "kea-dhcp$v-server"; then systemctl restart "kea-dhcp$v-server"; fi; done
+  svc unbound restart; svc keabound-gui restart
+  for v in 4 6; do if svc_actif "dhcp$v"; then svc "dhcp$v" restart; fi; done
   dire "Sauvegarde remise en place." "Backup restored."
 }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Keabound : cree un LXC Debian 13 avec Unbound, Kea et unbound-gui.
+# Keabound : cree un LXC Debian 13 ou Alpine avec Unbound, Kea et unbound-gui.
 # A lancer en root sur l'hote Proxmox VE.
-# Chaque question peut etre evitee avec une variable : CTID, IP, PASSERELLE, IP6,
+# Chaque question peut etre evitee avec une variable : SYSTEME (debian ou alpine), CTID, IP, PASSERELLE, IP6,
 # PASSERELLE6, DOMAINE, PLAGE, PLAGE6, PONT, VLAN, STOCKAGE, NOM, LANGUE, et OUI=1
 # pour accepter les valeurs proposees.
 set -euo pipefail
@@ -42,6 +42,7 @@ est_cidr6() { [[ "$1" == */64 ]] && est_ip6 "${1%/*}"; }
 est_plage6() { [[ "$1" =~ ^([0-9a-fA-F:]+)\ *-\ *([0-9a-fA-F:]+)$ ]]; }
 est_domaine() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]; }
 est_nom() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
+est_systeme() { [[ "$1" =~ ^(debian|alpine)$ ]]; }
 est_langue() { [[ "$1" =~ ^(fr|en)$ ]]; }
 est_pont() { [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]] && [ -d "/sys/class/net/$1" ]; }
 est_vlan() { [[ "$1" =~ ^[0-9]{1,4}$ ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 4094 ]; }
@@ -67,7 +68,8 @@ main() {
   dire "Keabound : un LXC avec Unbound (DNS), Kea (DHCP) et unbound-gui" "Keabound: one LXC with Unbound (DNS), Kea (DHCP) and unbound-gui"
   echo
 
-  local pont_defaut stockages stockage_defaut passerelle_defaut stock_modeles modele net ici base f
+  local pont_defaut stockages stockage_defaut passerelle_defaut stock_modeles modele motif net ici base f
+  demander SYSTEME "$(t "Système du conteneur (debian, alpine)" "Container system (debian, alpine)")" debian est_systeme
   demander CTID "$(t "Numéro du conteneur" "Container ID")" "$(pvesh get /cluster/nextid | tr -d '"')" est_libre
   demander NOM "$(t "Nom du conteneur" "Container name")" keabound est_nom
   pont_defaut=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
@@ -93,7 +95,7 @@ main() {
   demander STOCKAGE "$(t "Stockage" "Storage") ($(tr '\n' ' ' <<<"$stockages" | sed 's/ $//'))" "$stockage_defaut" est_stockage
 
   echo
-  echo "  LXC $CTID ($NOM) : ${IP}, $PONT${VLAN:+, VLAN $VLAN}, $STOCKAGE, 2 CPU, 2 Go RAM, 8 Go"
+  echo "  LXC $CTID ($NOM), $SYSTEME : ${IP}, $PONT${VLAN:+, VLAN $VLAN}, $STOCKAGE, 2 CPU, 2 Go RAM, 8 Go"
   echo "  $DOMAINE, DHCP $PLAGE${IP6:+, $IP6}${PLAGE6:+, DHCPv6 $PLAGE6}"
   if [ -z "${OUI:-}" ]; then read -rp "$(t "Créer ce conteneur ? (o/n)" "Create this container? (y/n)") " f; [[ "$f" =~ ^[oOyY] ]] || exit 1; fi
 
@@ -104,16 +106,17 @@ main() {
     curl -fsSL "$ARCHIVE" -o "$tmp/k.tar.gz" || stop "téléchargement de Keabound impossible (dépôt privé ? copiez alors tout le dossier sur cet hôte)" "cannot download Keabound (private repository? then copy the whole folder to this host)"
     mkdir "$tmp/k"; tar -xzf "$tmp/k.tar.gz" -C "$tmp/k" --strip-components=1; ici=$tmp/k
   fi
-  tar -C "$ici" -czf "$tmp/keabound.tar.gz" VERSION install.sh keabound cherche-dhcp.py
+  tar -C "$ici" -czf "$tmp/keabound.tar.gz" VERSION install.sh services.sh keabound cherche-dhcp.py
   { for f in IP PASSERELLE DOMAINE PLAGE IP6 PLAGE6 LANGUE; do printf '%s=%q\n' "$f" "${!f:-}"; done; } > "$tmp/keabound.conf"
 
-  dire "Modèle Debian 13..." "Debian 13 template..."
+  dire "Modèle de conteneur..." "Container template..."
+  if [ "$SYSTEME" = alpine ]; then motif='^alpine-3[.](2[3-9]|[3-9][0-9])-default_.*amd64'; else motif='^debian-13-standard_.*amd64'; fi
   stock_modeles=$(pvesm status --content vztmpl | awk 'NR > 1 && $3 == "active" { print $1 }')
   stock_modeles=$(grep -x local <<<"$stock_modeles" || head -1 <<<"$stock_modeles")
   [ -n "$stock_modeles" ] || stop "aucun stockage actif n'accepte les modèles de conteneurs" "no active storage accepts container templates"
   pveam update >/dev/null || true
-  modele=$(pveam available --section system | awk '$2 ~ /^debian-13-standard_.*amd64/ { print $2 }' | sort -V | tail -1)
-  [ -n "$modele" ] || stop "modèle Debian 13 introuvable" "Debian 13 template not found"
+  modele=$(pveam available --section system | awk -v m="$motif" '$2 ~ m { print $2 }' | sort -V | tail -1)
+  [ -n "$modele" ] || stop "modèle introuvable : Debian 13, ou Alpine 3.23 et plus récent" "template not found: Debian 13, or Alpine 3.23 and later"
   if ! grep -qF "$modele" <<<"$(pveam list "$stock_modeles")"; then pveam download "$stock_modeles" "$modele"; fi
   base="$stock_modeles:vztmpl/$modele"
 
@@ -126,10 +129,11 @@ main() {
   cree=1
   pct start "$CTID"
   for f in $(seq 30); do
-    if pct exec "$CTID" -- getent hosts deb.debian.org >/dev/null 2>&1; then break; fi
+    if pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1; then break; fi
     [ "$f" != 30 ] || stop "le conteneur n'accède pas à Internet : vérifiez l'adresse, la passerelle, le VLAN et le DNS de l'hôte" "the container cannot reach the Internet: check the address, gateway, VLAN and the host's DNS"
     sleep 1
   done
+  if [ "$SYSTEME" = alpine ]; then pct exec "$CTID" -- apk add -q bash; fi
   pct exec "$CTID" -- mkdir -p /etc/keabound /root/keabound
   pct push "$CTID" "$tmp/keabound.conf" /etc/keabound/keabound.conf --perms 640
   pct push "$CTID" "$tmp/keabound.tar.gz" /root/keabound.tar.gz

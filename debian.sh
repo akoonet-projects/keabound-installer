@@ -1,6 +1,6 @@
 #!/bin/bash
 # Keabound : installe Unbound, Kea et unbound-gui sur un Debian 13 dedie, machine
-# physique ou virtuelle. A lancer en root sur cette machine.
+# physique ou virtuelle (ou sur un Alpine, par alpine.sh). A lancer en root sur cette machine.
 # Chaque question peut etre evitee avec une variable : IP, PASSERELLE, IP6, DOMAINE,
 # PLAGE, PLAGE6, LANGUE, et OUI=1 pour accepter les valeurs proposees.
 set -euo pipefail
@@ -27,7 +27,10 @@ principal() {
   [ "$(id -u)" = 0 ] || stop "à lancer en root" "run this as root"
   if command -v pveversion >/dev/null; then stop "ceci est un hôte Proxmox : utilisez proxmox.sh, qui crée un conteneur" "this is a Proxmox host: use proxmox.sh, which creates a container"; fi
   # shellcheck source=/dev/null
-  [ "$(. /etc/os-release; echo "${ID:-}${VERSION_ID:-}")" = debian13 ] || stop "Debian 13 est nécessaire" "Debian 13 is required"
+  case "$(. /etc/os-release; echo "${ID:-}${VERSION_ID:-}")" in
+    debian13|alpine3.2[3-9]*|alpine3.[3-9][0-9]*) ;;
+    *) stop "Debian 13, ou Alpine 3.23 et plus récent, est nécessaire" "Debian 13, or Alpine 3.23 and later, is required" ;;
+  esac
   [ ! -f /etc/keabound/installe ] || stop "Keabound est déjà installé. Pour le mettre à jour : keabound update" "Keabound is already installed. To update it: keabound update"
   if [ ! -f /etc/keabound/en-cours ]; then
     if [ -e /usr/sbin/unbound ] || [ -e /usr/sbin/kea-dhcp4 ]; then stop "Unbound ou Kea est déjà installé ici. Keabound demande une machine dédiée, pour ne rien écraser" "Unbound or Kea is already installed here. Keabound needs a dedicated machine, so that nothing is overwritten"; fi
@@ -51,7 +54,8 @@ principal() {
   defaut=$(ip -4 -o addr show dev "$carte" scope global | awk '{ print $4; exit }')
   demander IP "$(t "Adresse IPv4 de cette machine" "IPv4 address of this machine")" "$defaut" est_ici4
   ligne=$(grep -F " $IP " <<<"$(ip -4 -o addr show)")
-  if [[ "$ligne" == *" dynamic "* ]]; then
+  # Sous Alpine, le client DHCP ne marque pas toujours l'adresse comme temporaire
+  if [[ "$ligne" == *" dynamic "* ]] || pgrep -x 'udhcpc|dhcpcd' >/dev/null; then
     dire "ATTENTION : $IP est donnée par un serveur DHCP. Un serveur DNS et DHCP a besoin d'une adresse fixe, réglée sur la machine." "WARNING: $IP is given by a DHCP server. A DNS and DHCP server needs a static address, set on the machine itself."
     stop "réglez une adresse fixe, puis relancez ce script" "set a static address, then run this script again"
   fi

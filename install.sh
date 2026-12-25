@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installe ou met a jour Keabound dans un Debian 13 dedie. Appele par proxmox.sh,
+# Installe ou met a jour Keabound dans un Debian 13 ou un Alpine dedie. Appele par proxmox.sh,
 # debian.sh et « keabound update ». Seul, il prend l'adresse actuelle de la machine :
 #   DOMAINE=maison.lan PLAGE=192.168.1.100-192.168.1.199 bash install.sh
 set -euo pipefail
@@ -17,14 +17,21 @@ dire() { t "$1" "$2"; echo; }
 stop() { t "ERREUR : $1" "ERROR: $2" >&2; echo >&2; exit 1; }
 etape() { echo; t "== $1" "== $2"; echo; }
 attendre() { local n=$1; shift; for _ in $(seq "$n"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
-gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec ../venv/bin/python app.py "$@"' _ "$@"; }
+gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec /opt/keabound/gui/venv/bin/python app.py "$@"' _ "$@"; }
 
 [ "$(id -u)" = 0 ] || stop "à lancer en root" "run this as root"
 # shellcheck source=/dev/null
 . /etc/os-release
-[ "${ID:-}${VERSION_ID:-}" = debian13 ] || stop "Debian 13 est nécessaire" "Debian 13 is required"
-[ -d /run/systemd/system ] || stop "systemd est nécessaire" "systemd is required"
-[ "$(dpkg --print-architecture)" = amd64 ] || [ "$(dpkg --print-architecture)" = arm64 ] || stop "seuls amd64 et arm64 sont prévus" "only amd64 and arm64 are supported"
+case "${ID:-}" in
+  debian) [ "${VERSION_ID:-}" = 13 ] || stop "Debian 13 est nécessaire" "Debian 13 is required"
+    [ -d /run/systemd/system ] || stop "systemd est nécessaire" "systemd is required" ;;
+  alpine) [[ "${VERSION_ID:-}" =~ ^3\.([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 23 ] || stop "Alpine 3.23 ou plus récent est nécessaire" "Alpine 3.23 or later is required"
+    command -v rc-service >/dev/null || stop "OpenRC est nécessaire" "OpenRC is required" ;;
+  *) stop "Debian 13 ou Alpine est nécessaire" "Debian 13 or Alpine is required" ;;
+esac
+case "$(uname -m)" in x86_64|aarch64) ;; *) stop "seuls amd64 et arm64 sont prévus" "only amd64 and arm64 are supported" ;; esac
+# shellcheck source=services.sh
+. "$ICI/services.sh"
 
 # shellcheck source=/dev/null
 [ ! -f "$CONF" ] || . "$CONF"
@@ -32,18 +39,26 @@ if [ -f "$ETC/installe" ]; then MAJ=1; else MAJ=""; fi
 if [ -z "$MAJ" ] && [ ! -f "$ETC/en-cours" ] && { [ -e /usr/sbin/unbound ] || [ -e /usr/sbin/kea-dhcp4 ]; }; then
   stop "Unbound ou Kea est déjà installé ici. Keabound demande un conteneur neuf, pour ne rien écraser" "Unbound or Kea is already installed here. Keabound needs a fresh container, so that nothing is overwritten"
 fi
-install -d -m 755 "$ETC" "$OPT"
+install -d -m 755 "$ETC" "$OPT" /usr/local/sbin
 [ -n "$MAJ" ] || touch "$ETC/en-cours"
 
-etape "Paquets Debian" "Debian packages"
-# Aucun service ne doit demarrer avec sa configuration d'origine
-POLITIQUE=/usr/sbin/policy-rc.d
-if [ -z "$MAJ" ] && [ ! -e $POLITIQUE ]; then printf '#!/bin/sh\nexit 101\n' > $POLITIQUE; chmod 755 $POLITIQUE; trap 'rm -f $POLITIQUE' EXIT; fi
-apt-get update -q
-apt-get install -y -q --no-install-recommends unbound dns-root-data kea-dhcp4-server kea-dhcp6-server openssh-server openssh-client sudo git \
-  curl ca-certificates iproute2 procps python3 python3-venv
-[ -z "$MAJ" ] || apt-get upgrade -y -q
-if [ -z "$MAJ" ]; then rm -f $POLITIQUE; trap - EXIT; fi
+etape "Paquets" "Packages"
+if [ $SYSTEME = debian ]; then
+  # Aucun service ne doit demarrer avec sa configuration d'origine
+  POLITIQUE=/usr/sbin/policy-rc.d
+  if [ -z "$MAJ" ] && [ ! -e $POLITIQUE ]; then printf '#!/bin/sh\nexit 101\n' > $POLITIQUE; chmod 755 $POLITIQUE; trap 'rm -f $POLITIQUE' EXIT; fi
+  apt-get update -q
+  apt-get install -y -q --no-install-recommends unbound dns-root-data kea-dhcp4-server kea-dhcp6-server openssh-server openssh-client sudo git \
+    curl ca-certificates iproute2 procps python3 python3-venv
+  [ -z "$MAJ" ] || apt-get upgrade -y -q
+  if [ -z "$MAJ" ]; then rm -f $POLITIQUE; trap - EXIT; fi
+else
+  apk update -q
+  # Les agents d'unbound-gui sont ecrits pour les outils GNU, pas pour ceux de BusyBox
+  apk add -q bash unbound dnssec-root kea-dhcp4 kea-dhcp6 openssh sudo shadow runuser flock coreutils findutils grep sed tar gawk \
+    procps-ng iproute2 util-linux-misc logrotate tzdata git curl ca-certificates python3
+  [ -z "$MAJ" ] || apk upgrade -q
+fi
 
 # ---------- reglages ----------
 if [ -z "$MAJ" ]; then
@@ -88,12 +103,45 @@ HOTE=${IP%/*} HOTE6=${IP6%/*} NOM=$(hostname -s)
 # ---------- Unbound ----------
 if [ -z "$MAJ" ]; then
   etape "Unbound" "Unbound"
+  PROPRE=""
+  if [ $SYSTEME = alpine ]; then
+    install -d -m 750 -o unbound -g unbound /var/log/unbound
+    # Un journal a part : unbound-gui sait le lire pour « Sites demandes »
+    PROPRE='  chroot: ""
+  pidfile: "/run/unbound.pid"
+  trust-anchor-file: "/usr/share/dnssec-root/trusted-key.key"
+  use-syslog: no
+  logfile: "/var/log/unbound/unbound.log"
+  log-time-ascii: yes
+'
+    cat > /etc/logrotate.d/unbound <<'L'
+/var/log/unbound/unbound.log {
+  daily
+  rotate 7
+  maxsize 100M
+  missingok
+  notifempty
+  compress
+  delaycompress
+  create 640 unbound unbound
+  su unbound unbound
+  postrotate
+    /usr/sbin/unbound-control log_reopen >/dev/null 2>&1 || true
+  endscript
+}
+L
+    cat > /etc/unbound/unbound.conf.d/remote-control.conf <<'R'
+remote-control:
+  control-enable: yes
+  control-interface: /run/unbound.ctl
+R
+  fi
   cat > /etc/unbound/unbound.conf <<U
 # Ecrit par Keabound a l'installation, jamais remplace ensuite.
 # Noms, blocages, redirections et reseaux autorises se gerent dans unbound-gui.
 include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"
 server:
-  interface: 127.0.0.1
+$PROPRE  interface: 127.0.0.1
   interface: $HOTE
 ${HOTE6:+  interface: $HOTE6
 }  ip-freebind: yes
@@ -133,20 +181,22 @@ U
       echo "   local-data-ptr: \"$HOTE $NOM.$DOMAINE\""
     } > /etc/unbound/a-records.conf
   fi
-  systemctl enable -q unbound; systemctl restart unbound || true     # cree aussi la cle racine, tiree de dns-root-data
+  svc_demarrage unbound oui; svc unbound restart || true     # cree aussi la cle racine, tiree de dns-root-data
   unbound-checkconf >/dev/null
-  attendre 20 unbound-control status || stop "Unbound ne démarre pas : journalctl -u unbound" "Unbound does not start: journalctl -u unbound"
+  attendre 20 unbound-control status || stop "Unbound ne démarre pas : $(journal_aide unbound)" "Unbound does not start: $(journal_aide unbound)"
 fi
 
 # ---------- Kea : configure, mais arrete ----------
 if [ -z "$MAJ" ]; then
   etape "Kea (préparé, mais arrêté)" "Kea (ready, but stopped)"
-  systemctl disable -q --now kea-dhcp4-server kea-dhcp6-server
+  for v in dhcp4 dhcp6; do svc_demarrage $v non; if svc_actif $v; then svc $v stop; fi; done
+  # Alpine : sans cela, le journal de Kea ne va nulle part une fois sa configuration lue
+  journal_kea() { [ $SYSTEME = debian ] || printf '\n    "loggers": [ { "name": "kea-dhcp%s", "severity": "INFO", "output-options": [ { "output": "syslog" } ] } ],' "$1"; }
   cat > /etc/kea/kea-dhcp4.conf <<K
 // Ecrit par Keabound a l'installation, jamais remplace ensuite.
 // Les reservations se gerent dans unbound-gui, onglet DHCP.
 {
-  "Dhcp4": {
+  "Dhcp4": {$(journal_kea 4)
     "interfaces-config": { "interfaces": [ "$CARTE" ] },
     "lease-database": { "type": "memfile", "name": "/var/lib/kea/kea-leases4.csv", "lfc-interval": 3600 },
     "authoritative": true,
@@ -172,7 +222,7 @@ K
     cat > /etc/kea/kea-dhcp6.conf <<K
 // Ecrit par Keabound a l'installation, jamais remplace ensuite.
 {
-  "Dhcp6": {
+  "Dhcp6": {$(journal_kea 6)
     "interfaces-config": { "interfaces": [ "$CARTE" ] },
     "lease-database": { "type": "memfile", "name": "/var/lib/kea/kea-leases6.csv", "lfc-interval": 3600 },
     "preferred-lifetime": 28800,
@@ -194,14 +244,15 @@ K
 }
 K
   fi
-  for v in 4 ${PLAGE6:+6}; do chown _kea:_kea "/etc/kea/kea-dhcp$v.conf"; chmod 640 "/etc/kea/kea-dhcp$v.conf"; done
+  for v in 4 ${PLAGE6:+6}; do chown "$KEA:$KEA" "/etc/kea/kea-dhcp$v.conf"; chmod 640 "/etc/kea/kea-dhcp$v.conf"; done
 fi
 
 # ---------- unbound-gui, sans Docker ----------
 etape "unbound-gui" "unbound-gui"
 ANCIEN=$(readlink "$OPT/gui" || true)
 NEUF=$OPT/gui-${GUI_COMMIT:0:12}
-if [ ! -f "$NEUF/complet" ]; then
+# Refait aussi apres un changement de version de Python
+if [ ! -f "$NEUF/complet" ] || ! "$NEUF/venv/bin/python" -c 'import flask, waitress, dns, markupsafe' 2>/dev/null; then
   rm -rf "$NEUF"; git init -q "$NEUF"
   git -C "$NEUF" fetch -q --depth 1 "$GUI_DEPOT" "$GUI_COMMIT" || stop "téléchargement d'unbound-gui impossible" "cannot download unbound-gui"
   git -C "$NEUF" -c advice.detachedHead=false checkout -q "$GUI_COMMIT"
@@ -215,6 +266,7 @@ install -d -m 700 -o keabound -g keabound "$DONNEES"
 if [ ! -f "$ETC/gui.env" ]; then
   # SSH peut ecouter sur un autre port que 22
   mkdir -p /run/sshd
+  ssh-keygen -A >/dev/null       # Alpine ne les cree qu'au premier demarrage de SSH
   PORT_SSH=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { p = p ? p : $2 } END { print p ? p : 22 }')
   cat > "$ETC/gui.env" <<E
 # Reglages d'unbound-gui. Ensuite : systemctl restart keabound-gui
@@ -232,6 +284,7 @@ PYTHONDONTWRITEBYTECODE=1
 E
   chown root:keabound "$ETC/gui.env"; chmod 640 "$ETC/gui.env"
 fi
+if [ $SYSTEME = debian ]; then
 cat > /etc/systemd/system/keabound-gui.service <<S
 [Unit]
 Description=unbound-gui (Keabound)
@@ -263,17 +316,59 @@ LockPersonality=yes
 WantedBy=multi-user.target
 S
 systemctl daemon-reload
-systemctl enable -q --now ssh.service 2>/dev/null || true
+else
+cat > /etc/init.d/keabound-gui <<S
+#!/sbin/openrc-run
+name="keabound-gui"
+description="unbound-gui (Keabound)"
+supervisor=supervise-daemon
+command=$OPT/gui/venv/bin/python
+command_args=app.py
+command_user=keabound:keabound
+directory=$OPT/gui/app
+no_new_privs=yes
+respawn_delay=5
+respawn_max=0
+output_log=/var/log/keabound-gui.log
+error_log=/var/log/keabound-gui.log
+
+depend() {
+  need net
+  after unbound sshd
+}
+
+start_pre() {
+  checkpath -f -m 0640 -o keabound:keabound /var/log/keabound-gui.log
+  set -a
+  . $ETC/gui.env
+  set +a
+}
+S
+chmod 755 /etc/init.d/keabound-gui
+cat > /etc/logrotate.d/keabound-gui <<'L'
+/var/log/keabound-gui.log {
+  weekly
+  rotate 4
+  maxsize 20M
+  missingok
+  notifempty
+  compress
+  copytruncate
+}
+L
+fi
+svc_demarrage $SSHD oui || true
+svc $SSHD start 2>/dev/null || true
 repond() { curl -fs -m 3 -o /dev/null http://127.0.0.1:8053/; }
 ln -sfn "$NEUF" "$OPT/gui"
-systemctl enable -q keabound-gui; systemctl restart keabound-gui
+svc_demarrage keabound-gui oui; svc keabound-gui restart
 if ! attendre 30 repond; then
-  if [ -n "$ANCIEN" ] && [ "$ANCIEN" != "$NEUF" ]; then ln -sfn "$ANCIEN" "$OPT/gui"; systemctl restart keabound-gui; fi
-  stop "unbound-gui ne démarre pas : journalctl -u keabound-gui" "unbound-gui does not start: journalctl -u keabound-gui"
+  if [ -n "$ANCIEN" ] && [ "$ANCIEN" != "$NEUF" ]; then ln -sfn "$ANCIEN" "$OPT/gui"; svc keabound-gui restart; fi
+  stop "unbound-gui ne démarre pas : $(journal_aide keabound-gui)" "unbound-gui does not start: $(journal_aide keabound-gui)"
 fi
 CLE=$(cat "$DONNEES/ssh/id_ed25519.pub")
 bash "$OPT/gui/server/setup.sh" "$CLE" "$HOTE"
-if [ -f "$DONNEES/dhcp.json" ] && grep -q "\"$HOTE\"" "$DONNEES/dhcp.json" && systemctl is-active -q kea-dhcp4-server; then
+if [ -f "$DONNEES/dhcp.json" ] && grep -q "\"$HOTE\"" "$DONNEES/dhcp.json" && svc_actif dhcp4; then
   bash "$OPT/gui/server/setup-dhcp.sh" "$CLE" "$HOTE"
 fi
 grep -q 'Agents à jour' <<<"$(gui agents)" || stop "unbound-gui ne joint pas Unbound en SSH : keabound status" "unbound-gui cannot reach Unbound over SSH: keabound status"
@@ -282,6 +377,7 @@ for d in "$OPT"/gui-*; do [ "$d" = "$NEUF" ] || [ "$d" = "$ANCIEN" ] || rm -rf "
 # ---------- commande keabound ----------
 install -m 755 "$ICI/keabound" /usr/local/sbin/keabound
 install -m 755 "$ICI/cherche-dhcp.py" "$OPT/cherche-dhcp.py"
+install -m 644 "$ICI/services.sh" "$OPT/services.sh"
 install -m 644 "$ICI/VERSION" "$OPT/VERSION"
 
 MDP=""
@@ -304,6 +400,6 @@ echo
 if ! keabound test >/dev/null 2>&1; then
   dire "ATTENTION : Unbound ne résout pas encore les noms d'Internet. Le pare-feu doit laisser ce conteneur sortir vers le port 53 (UDP et TCP) de toute adresse. Pour vérifier : keabound test" "WARNING: Unbound cannot resolve Internet names yet. The firewall must let this container out to port 53 (UDP and TCP) on any address. To check: keabound test"
 fi
-if ! systemctl is-active -q kea-dhcp4-server; then
+if ! svc_actif dhcp4; then
   dire "Le DHCP est arrêté. Arrêtez l'ancien, puis lancez ici : keabound dhcp on" "DHCP is stopped. Stop the old one, then run here: keabound dhcp on"
 fi
