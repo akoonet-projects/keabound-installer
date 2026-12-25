@@ -1,6 +1,6 @@
 #!/bin/bash
-# Keabound : installe Unbound, Kea et unbound-gui sur un Debian 13 dedie, machine
-# physique ou virtuelle (ou sur un Alpine, par alpine.sh). A lancer en root sur cette machine.
+# Keabound : installe Unbound, Kea et unbound-gui sur un Debian 13 ou un Ubuntu
+# 24.04 ou 26.04 dedie, machine physique ou virtuelle (ou sur un Alpine, par alpine.sh). A lancer en root sur cette machine.
 # Chaque question peut etre evitee avec une variable : IP, PASSERELLE, IP6, DOMAINE,
 # PLAGE, PLAGE6, LANGUE, et OUI=1 pour accepter les valeurs proposees.
 set -euo pipefail
@@ -28,8 +28,8 @@ principal() {
   if command -v pveversion >/dev/null; then stop "ceci est un hôte Proxmox : utilisez proxmox.sh, qui crée un conteneur" "this is a Proxmox host: use proxmox.sh, which creates a container"; fi
   # shellcheck source=/dev/null
   case "$(. /etc/os-release; echo "${ID:-}${VERSION_ID:-}")" in
-    debian13|alpine3.2[3-9]*|alpine3.[3-9][0-9]*) ;;
-    *) stop "Debian 13, ou Alpine 3.23 et plus récent, est nécessaire" "Debian 13, or Alpine 3.23 and later, is required" ;;
+    debian13|ubuntu24.04|ubuntu26.04|alpine3.2[3-9]*|alpine3.[3-9][0-9]*) ;;
+    *) stop "il faut Debian 13, Ubuntu 24.04 ou 26.04, ou Alpine 3.23 et plus récent" "Debian 13, Ubuntu 24.04 or 26.04, or Alpine 3.23 and later is required" ;;
   esac
   [ ! -f /etc/keabound/installe ] || stop "Keabound est déjà installé. Pour le mettre à jour : keabound update" "Keabound is already installed. To update it: keabound update"
   if [ ! -f /etc/keabound/en-cours ]; then

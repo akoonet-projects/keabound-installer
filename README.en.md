@@ -2,7 +2,7 @@
 
 [Français](README.md) · **English**
 
-A ready-to-use DNS and DHCP server, for Proxmox VE, Debian 13 or Alpine Linux. One command creates an LXC container, or sets up your machine, with:
+A ready-to-use DNS and DHCP server, for Proxmox VE, Debian 13, Ubuntu LTS or Alpine Linux. One command creates an LXC container, or sets up your machine, with:
 
 - **[Unbound](https://nlnetlabs.nl/projects/unbound/)**: recursive DNS resolver, with DNSSEC;
 - **[Kea](https://www.isc.org/kea/)**: DHCP server, for IPv4 and, if you want it, IPv6;
@@ -15,7 +15,7 @@ A ready-to-use DNS and DHCP server, for Proxmox VE, Debian 13 or Alpine Linux. O
 
 ## Installation on Proxmox
 
-You need Proxmox VE on an amd64 processor, with a Debian 13 or Alpine (3.23 or later) template available, a free static IPv4 address and Internet access.
+You need Proxmox VE on an amd64 processor, with a Debian 13, Ubuntu (24.04 or 26.04) or Alpine (3.23 or later) template available, a free static IPv4 address and Internet access.
 
 On the Proxmox host, as root:
 
@@ -29,7 +29,7 @@ The script asks its questions, then shows the address of the interface and the p
 
 | Question | Suggested value |
 |---|---|
-| System | `debian` (or `alpine`, lighter) |
+| System | `debian` (or `ubuntu`, or `alpine`, lighter) |
 | Container ID and name | next free one, `keabound` |
 | Network bridge and VLAN | the host's, no VLAN |
 | IPv4 address and gateway | no address, the host's gateway |
@@ -48,9 +48,9 @@ LANGUE=en OUI=1 IP=192.168.1.53/24 PASSERELLE=192.168.1.1 DOMAINE=home.lan bash 
 
 The container is unprivileged, with 2 cores, 2 GB of memory and 8 GB of disk.
 
-## Installation on Debian
+## Installation on Debian or Ubuntu
 
-For a physical or virtual machine. You need a **dedicated** Debian 13, without Unbound or Kea, on amd64 or arm64, with its static IPv4 address already set. As root:
+For a physical or virtual machine. You need a **dedicated** Debian 13, Ubuntu 24.04 or Ubuntu 26.04, without Unbound or Kea, on amd64 or arm64, with its static IPv4 address already set. As root:
 
 ```bash
 apt install -y curl
@@ -77,7 +77,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound/m
 
 As long as this repository is private, copy the whole folder to the machine, then run `sh alpine.sh` in it. The questions, variables, ports to open and `keabound` commands are the same as on Debian.
 
-| | Debian | Alpine |
+| | Debian, Ubuntu | Alpine |
 |---|---|---|
 | Services | `systemctl restart NAME` | `rc-service NAME restart` |
 | Kea | `kea-dhcp4-server` | `kea-dhcp4` |
@@ -161,7 +161,7 @@ Put another DNS and DHCP server in service first.
 
 On the Proxmox host: `pct stop ID && pct destroy ID`.
 
-On Debian, as root (**this also deletes the configuration, data and backups**):
+On Debian or Ubuntu, as root (**this also deletes the configuration, data and backups**):
 
 ```bash
 bash /opt/keabound/gui/server/setup.sh --uninstall

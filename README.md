@@ -2,7 +2,7 @@
 
 **Français** · [English](README.en.md)
 
-Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE, Debian 13 ou Alpine Linux. Une commande crée un conteneur LXC, ou prépare votre machine, avec :
+Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE, Debian 13, Ubuntu LTS ou Alpine Linux. Une commande crée un conteneur LXC, ou prépare votre machine, avec :
 
 - **[Unbound](https://nlnetlabs.nl/projects/unbound/)** : résolveur DNS récursif, avec DNSSEC ;
 - **[Kea](https://www.isc.org/kea/)** : serveur DHCP, en IPv4 et, si vous le souhaitez, en IPv6 ;
@@ -15,7 +15,7 @@ Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE, Debian 13 ou Alpine L
 
 ## Installation sur Proxmox
 
-Il faut Proxmox VE sur un processeur amd64, avec un modèle Debian 13 ou Alpine (3.23 ou plus récent) disponible, une adresse IPv4 fixe libre et un accès à Internet.
+Il faut Proxmox VE sur un processeur amd64, avec un modèle Debian 13, Ubuntu (24.04 ou 26.04) ou Alpine (3.23 ou plus récent) disponible, une adresse IPv4 fixe libre et un accès à Internet.
 
 Sur l'hôte Proxmox, en root :
 
@@ -29,7 +29,7 @@ Le script pose ses questions, puis affiche l'adresse de l'interface et le mot de
 
 | Question | Valeur proposée |
 |---|---|
-| Système | `debian` (ou `alpine`, plus léger) |
+| Système | `debian` (ou `ubuntu`, ou `alpine`, plus léger) |
 | Numéro et nom du conteneur | le prochain libre, `keabound` |
 | Pont réseau et VLAN | celui de l'hôte, sans VLAN |
 | Adresse IPv4 et passerelle | aucune adresse, passerelle de l'hôte |
@@ -48,9 +48,9 @@ Autres variables : `SYSTEME`, `CTID`, `NOM`, `PONT`, `VLAN`, `STOCKAGE`, `PLAGE`
 
 Le conteneur est non privilégié, avec 2 cœurs, 2 Go de mémoire et 8 Go de disque.
 
-## Installation sur un Debian
+## Installation sur un Debian ou un Ubuntu
 
-Pour une machine physique ou virtuelle. Il faut un Debian 13 **dédié**, sans Unbound ni Kea, en amd64 ou arm64, dont l'adresse IPv4 fixe est déjà réglée. En root :
+Pour une machine physique ou virtuelle. Il faut un Debian 13, un Ubuntu 24.04 ou un Ubuntu 26.04 **dédié**, sans Unbound ni Kea, en amd64 ou arm64, dont l'adresse IPv4 fixe est déjà réglée. En root :
 
 ```bash
 apt install -y curl
@@ -77,7 +77,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound/m
 
 Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lancez `sh alpine.sh` dans ce dossier. Les questions, les variables, les ports à ouvrir et les commandes `keabound` sont les mêmes que sur Debian.
 
-| | Debian | Alpine |
+| | Debian, Ubuntu | Alpine |
 |---|---|---|
 | Services | `systemctl restart NOM` | `rc-service NOM restart` |
 | Kea | `kea-dhcp4-server` | `kea-dhcp4` |
@@ -161,7 +161,7 @@ Remettez d'abord en service un autre DNS et un autre DHCP.
 
 Sur l'hôte Proxmox : `pct stop NUMÉRO && pct destroy NUMÉRO`.
 
-Sur un Debian, en root (**efface aussi la configuration, les données et les sauvegardes**) :
+Sur un Debian ou un Ubuntu, en root (**efface aussi la configuration, les données et les sauvegardes**) :
 
 ```bash
 bash /opt/keabound/gui/server/setup.sh --uninstall

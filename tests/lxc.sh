@@ -10,10 +10,10 @@ contient() { grep "$@" >/dev/null; }     # lit tout, contrairement a grep -q
 titre() { echo; echo "### $1"; }
 incus network create kb0 ipv4.address=$R.1/24 ipv4.nat=true ipv6.address=fd66::1/64 ipv6.nat=true ipv4.dhcp.ranges=$R.200-$R.250
 incus launch "images:$IMAGE" keabound -c security.nesting=true -c limits.memory=2GiB -n kb0
-if [ "$SYS" = debian ]; then
+if [ "$SYS" != alpine ]; then
 ici sh -c 'until systemctl is-system-running 2>/dev/null | grep -qE "running|degraded"; do sleep 1; done'
 # Adresse fixe, comme dans Proxmox
-ici sh -c "rm -f /etc/systemd/network/*; printf '[Match]\nName=eth0\n[Network]\nAddress=$R.53/24\nAddress=fd66::53/64\nGateway=$R.1\nDNS=$R.1\nIPv6AcceptRA=no\n' > /etc/systemd/network/eth0.network; systemctl restart systemd-networkd"
+ici sh -c "rm -f /etc/systemd/network/* /etc/netplan/* /run/systemd/network/*; printf '[Match]\nName=eth0\n[Network]\nAddress=$R.53/24\nAddress=fd66::53/64\nGateway=$R.1\nDNS=$R.1\nIPv6AcceptRA=no\n' > /etc/systemd/network/eth0.network; systemctl stop systemd-networkd; ip -4 addr flush scope global; systemctl start systemd-networkd"
 else
   sleep 10
   ici sh -c "printf 'auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet static\n  address $R.53/24\n  gateway $R.1\niface eth0 inet6 static\n  address fd66::53/64\n' > /etc/network/interfaces; echo nameserver $R.1 > /etc/resolv.conf"

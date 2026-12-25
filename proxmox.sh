@@ -1,7 +1,7 @@
 #!/bin/bash
-# Keabound : cree un LXC Debian 13 ou Alpine avec Unbound, Kea et unbound-gui.
+# Keabound : cree un LXC Debian 13, Ubuntu ou Alpine avec Unbound, Kea et unbound-gui.
 # A lancer en root sur l'hote Proxmox VE.
-# Chaque question peut etre evitee avec une variable : SYSTEME (debian ou alpine), CTID, IP, PASSERELLE, IP6,
+# Chaque question peut etre evitee avec une variable : SYSTEME (debian, ubuntu ou alpine), CTID, IP, PASSERELLE, IP6,
 # PASSERELLE6, DOMAINE, PLAGE, PLAGE6, PONT, VLAN, STOCKAGE, NOM, LANGUE, et OUI=1
 # pour accepter les valeurs proposees.
 set -euo pipefail
@@ -42,7 +42,7 @@ est_cidr6() { [[ "$1" == */64 ]] && est_ip6 "${1%/*}"; }
 est_plage6() { [[ "$1" =~ ^([0-9a-fA-F:]+)\ *-\ *([0-9a-fA-F:]+)$ ]]; }
 est_domaine() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]; }
 est_nom() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
-est_systeme() { [[ "$1" =~ ^(debian|alpine)$ ]]; }
+est_systeme() { [[ "$1" =~ ^(debian|ubuntu|alpine)$ ]]; }
 est_langue() { [[ "$1" =~ ^(fr|en)$ ]]; }
 est_pont() { [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]] && [ -d "/sys/class/net/$1" ]; }
 est_vlan() { [[ "$1" =~ ^[0-9]{1,4}$ ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 4094 ]; }
@@ -69,7 +69,7 @@ main() {
   echo
 
   local pont_defaut stockages stockage_defaut passerelle_defaut stock_modeles modele motif net ici base f
-  demander SYSTEME "$(t "Système du conteneur (debian, alpine)" "Container system (debian, alpine)")" debian est_systeme
+  demander SYSTEME "$(t "Système du conteneur (debian, ubuntu, alpine)" "Container system (debian, ubuntu, alpine)")" debian est_systeme
   demander CTID "$(t "Numéro du conteneur" "Container ID")" "$(pvesh get /cluster/nextid | tr -d '"')" est_libre
   demander NOM "$(t "Nom du conteneur" "Container name")" keabound est_nom
   pont_defaut=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
@@ -110,13 +110,17 @@ main() {
   { for f in IP PASSERELLE DOMAINE PLAGE IP6 PLAGE6 LANGUE; do printf '%s=%q\n' "$f" "${!f:-}"; done; } > "$tmp/keabound.conf"
 
   dire "Modèle de conteneur..." "Container template..."
-  if [ "$SYSTEME" = alpine ]; then motif='^alpine-3[.](2[3-9]|[3-9][0-9])-default_.*amd64'; else motif='^debian-13-standard_.*amd64'; fi
+  case "$SYSTEME" in
+    alpine) motif='^alpine-3[.](2[3-9]|[3-9][0-9])-default_.*amd64' ;;
+    ubuntu) motif='^ubuntu-(24|26)[.]04-standard_.*amd64' ;;
+    *) motif='^debian-13-standard_.*amd64' ;;
+  esac
   stock_modeles=$(pvesm status --content vztmpl | awk 'NR > 1 && $3 == "active" { print $1 }')
   stock_modeles=$(grep -x local <<<"$stock_modeles" || head -1 <<<"$stock_modeles")
   [ -n "$stock_modeles" ] || stop "aucun stockage actif n'accepte les modèles de conteneurs" "no active storage accepts container templates"
   pveam update >/dev/null || true
   modele=$(pveam available --section system | awk -v m="$motif" '$2 ~ m { print $2 }' | sort -V | tail -1)
-  [ -n "$modele" ] || stop "modèle introuvable : Debian 13, ou Alpine 3.23 et plus récent" "template not found: Debian 13, or Alpine 3.23 and later"
+  [ -n "$modele" ] || stop "modèle introuvable : Debian 13, Ubuntu 24.04 ou 26.04, ou Alpine 3.23 et plus récent" "template not found: Debian 13, Ubuntu 24.04 or 26.04, or Alpine 3.23 and later"
   if ! grep -qF "$modele" <<<"$(pveam list "$stock_modeles")"; then pveam download "$stock_modeles" "$modele"; fi
   base="$stock_modeles:vztmpl/$modele"
 

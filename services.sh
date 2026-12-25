@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034
-# Differences entre Debian (systemd) et Alpine (OpenRC). Lu par install.sh et keabound.
+# Differences entre Debian et Ubuntu (systemd) et Alpine (OpenRC). Lu par install.sh et keabound.
 if [ -d /run/systemd/system ]; then
   SYSTEME=debian KEA=_kea SSHD=ssh
   svc_nom() { case "$1" in dhcp4|dhcp6) echo "kea-$1-server" ;; *) echo "$1" ;; esac; }

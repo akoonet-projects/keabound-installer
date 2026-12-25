@@ -10,7 +10,7 @@ case "$c $*" in
   "pvesh get /cluster/nextid") echo '"105"' ;;
   "pvesm status --content rootdir") printf 'Name Type Status\nlocal-lvm lvmthin active\nhs dir inactive\nzfs zfspool active\n' ;;
   "pvesm status --content vztmpl") printf 'Name Type Status\nlocal dir active\n' ;;
-  "pveam available"*) printf 'system debian-12-standard_12.12-1_amd64.tar.zst\nsystem debian-13-standard_13.1-2_amd64.tar.zst\nsystem alpine-3.22-default_20250617_amd64.tar.xz\nsystem alpine-3.23-default_20260116_amd64.tar.xz\n' ;;
+  "pveam available"*) printf 'system debian-12-standard_12.12-1_amd64.tar.zst\nsystem debian-13-standard_13.1-2_amd64.tar.zst\nsystem ubuntu-24.04-standard_24.04-2_amd64.tar.zst\nsystem ubuntu-25.10-standard_25.10-1_amd64.tar.zst\nsystem alpine-3.22-default_20250617_amd64.tar.xz\nsystem alpine-3.23-default_20260116_amd64.tar.xz\n' ;;
   "ping "*) exit 1 ;;
   "ip "*) echo 'default via 192.168.1.1 dev lo proto static' ;;
   "pct push"*) cp "$3" "$T/$(basename "$4")" ;;
@@ -29,6 +29,8 @@ grep -q 'ip=10.1.2.3/22,gw=10.1.0.1,tag=20,ip6=fd00::53/64,gw6=fd00::1 ' "$T/jou
 essai SYSTEME=alpine IP=192.168.1.53/24
 grep -q '^pct create 105 local:vztmpl/alpine-3.23-default_20260116_amd64.tar.xz ' "$T/journal"
 grep -q '^pct exec 105 -- apk add -q bash$' "$T/journal"
+essai SYSTEME=ubuntu IP=192.168.1.53/24
+grep -q '^pct create 105 local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst ' "$T/journal"
 for mauvais in "SYSTEME=arch IP=192.168.1.53/24" IP=192.168.1.53 IP=192.168.1.0/24 IP=192.168.1.300/24 "IP=192.168.1.53/24 PASSERELLE=192.168.2.1" \
   "IP=192.168.1.53/24 PLAGE=192.168.1.200-192.168.1.100" "IP=192.168.1.53/24 STOCKAGE=hs" "IP=192.168.1.53/24 DOMAINE=a_b" "IP=192.168.1.53/24 VLAN=5000" "IP=10.0.0.5/22"; do
   # shellcheck disable=SC2086

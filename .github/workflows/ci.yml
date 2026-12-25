@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cas: ["lxc debian/13", "lxc alpine/3.23", "lxc alpine/3.25", "vm debian/13", "vm-alpine alpine/3.25"]
+        cas: ["lxc debian/13", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

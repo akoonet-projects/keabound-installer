@@ -1,5 +1,6 @@
 #!/bin/bash
-# Installe ou met a jour Keabound dans un Debian 13 ou un Alpine dedie. Appele par proxmox.sh,
+# Installe ou met a jour Keabound dans un Debian 13, un Ubuntu LTS
+# ou un Alpine dedie. Appele par proxmox.sh,
 # debian.sh et « keabound update ». Seul, il prend l'adresse actuelle de la machine :
 #   DOMAINE=maison.lan PLAGE=192.168.1.100-192.168.1.199 bash install.sh
 set -euo pipefail
@@ -25,9 +26,12 @@ gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a;
 case "${ID:-}" in
   debian) [ "${VERSION_ID:-}" = 13 ] || stop "Debian 13 est nécessaire" "Debian 13 is required"
     [ -d /run/systemd/system ] || stop "systemd est nécessaire" "systemd is required" ;;
+  ubuntu) case "${VERSION_ID:-}" in 24.04|26.04) ;; *) stop "Ubuntu 24.04 ou 26.04 LTS est nécessaire" "Ubuntu 24.04 or 26.04 LTS is required" ;; esac
+    [ -d /run/systemd/system ] || stop "systemd est nécessaire" "systemd is required"
+    export NEEDRESTART_MODE=a ;;      # pas de question sur les services a relancer
   alpine) [[ "${VERSION_ID:-}" =~ ^3\.([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 23 ] || stop "Alpine 3.23 ou plus récent est nécessaire" "Alpine 3.23 or later is required"
     command -v rc-service >/dev/null || stop "OpenRC est nécessaire" "OpenRC is required" ;;
-  *) stop "Debian 13 ou Alpine est nécessaire" "Debian 13 or Alpine is required" ;;
+  *) stop "Debian 13, Ubuntu LTS ou Alpine est nécessaire" "Debian 13, Ubuntu LTS or Alpine is required" ;;
 esac
 case "$(uname -m)" in x86_64|aarch64) ;; *) stop "seuls amd64 et arm64 sont prévus" "only amd64 and arm64 are supported" ;; esac
 # shellcheck source=services.sh
@@ -41,6 +45,12 @@ if [ -z "$MAJ" ] && [ ! -f "$ETC/en-cours" ] && { [ -e /usr/sbin/unbound ] || [ 
 fi
 install -d -m 755 "$ETC" "$OPT" /usr/local/sbin
 [ -n "$MAJ" ] || touch "$ETC/en-cours"
+
+# La cle SSH de l'interface n'est acceptee que depuis l'adresse du serveur : il doit donc se joindre avec elle
+if [ -z "$MAJ" ] && [ -n "${IP:-}" ]; then
+  SOURCE=$(ip -4 -o route get "${IP%/*}" 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p')
+  [ -z "$SOURCE" ] || [ "$SOURCE" = "${IP%/*}" ] || stop "l'adresse principale de cette machine est $SOURCE, pas ${IP%/*}. Choisissez $SOURCE, ou retirez-la de la machine" "the main address of this machine is $SOURCE, not ${IP%/*}. Choose $SOURCE, or remove it from the machine"
+fi
 
 etape "Paquets" "Packages"
 if [ $SYSTEME = debian ]; then
