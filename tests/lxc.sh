@@ -53,6 +53,24 @@ incus exec client -- getent hosts keabound.maison.lan | contient "$R.53\|fd66::5
 ici grep "$R.1" /var/lib/kea/kea-leases4.csv
 page_dhcp 1
 
+titre "Rechargement et redemarrage de Kea"
+pid() { ici systemctl show -P MainPID kea-dhcp4-server; }
+bail() { incus exec client -- networkctl reconfigure eth0; for _ in $(seq 20); do sleep 1; if incus exec client -- ip -4 addr show eth0 | contient -E "$1"; then return 0; fi; done; return 1; }
+avant=$(pid)
+ici sed -i "s/$R.100 - $R.149/$R.160 - $R.169/" /etc/kea/kea-dhcp4.conf
+ici keabound dhcp reload
+[ "$(pid)" = "$avant" ]                                        # sans arret
+bail "$R\.16[0-9]/"                                            # la nouvelle plage est bien utilisee
+ici cp -p /etc/kea/kea-dhcp4.conf /root/bon.conf
+ici sed -i 's/"valid-lifetime": 43200/"valid-lifetime": "erreur"/' /etc/kea/kea-dhcp4.conf
+for x in reload restart; do if ici keabound dhcp $x; then echo 'erreur acceptee'; exit 1; fi; done
+[ "$(pid)" = "$avant" ]                                        # Kea tourne toujours
+ici cp -p /root/bon.conf /etc/kea/kea-dhcp4.conf
+ici keabound dhcp restart
+[ "$(pid)" != "$avant" ]
+ici sed -i "s/$R.160 - $R.169/$R.100 - $R.149/" /etc/kea/kea-dhcp4.conf
+ici keabound dhcp reload
+
 titre "Redemarrage du conteneur"
 incus restart keabound
 for _ in $(seq 40); do if curl -fs -o /dev/null http://$R.53:8053/; then break; fi; sleep 1; done
@@ -76,6 +94,7 @@ ici keabound status | contient 'Agents à jour'
 
 titre "Arret du DHCP, et refus d'ecraser une machine existante"
 ici keabound dhcp off
+if ici keabound dhcp reload; then exit 1; fi
 if ici systemctl is-active kea-dhcp4-server kea-dhcp6-server; then exit 1; fi
 incus exec client -- sh -c 'apt-get install -y -q unbound >/dev/null 2>&1 || { sleep 5; apt-get update -q >/dev/null; apt-get install -y -q unbound >/dev/null; }'
 tar -cz install.sh VERSION keabound cherche-dhcp.py | incus exec client -- tar -xz -C /root

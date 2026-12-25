@@ -76,7 +76,13 @@ keabound dhcp on
 
 La commande cherche d'abord un autre serveur DHCP en IPv4 et refuse de démarrer s'il en répond un. Elle relie ensuite Kea à l'onglet DHCP d'unbound-gui.
 
-Les réservations se gèrent dans l'interface. Les plages et les options se modifient dans `/etc/kea/kea-dhcp4.conf`.
+Les réservations se gèrent dans l'interface. Elles s'appliquent aussitôt. Les plages et les options se modifient dans `/etc/kea/kea-dhcp4.conf` (ou `kea-dhcp6.conf`), puis :
+
+```bash
+keabound dhcp reload
+```
+
+La commande vérifie le fichier avant de le charger. S'il contient une erreur, elle l'affiche et Kea continue avec la configuration précédente. Les appareils déjà connectés prennent les nouveaux réglages au renouvellement de leur bail.
 
 En IPv6, c'est votre routeur qui doit indiquer aux appareils d'utiliser DHCPv6 (option « Managed » de ses annonces).
 
@@ -89,6 +95,8 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine Debian :
 | `keabound status` | état des services |
 | `keabound test` | vérifie la résolution DNS et DNSSEC |
 | `keabound dhcp on` / `off` | démarre ou arrête Kea |
+| `keabound dhcp reload` | vérifie puis recharge la configuration de Kea, sans coupure |
+| `keabound dhcp restart` | vérifie la configuration, puis redémarre Kea |
 | `keabound password` | change le mot de passe du compte `admin` |
 | `keabound backup` | sauvegarde dans `/var/backups/keabound` (les 5 dernières sont gardées) |
 | `keabound restore FICHIER` | remet une sauvegarde en place |
