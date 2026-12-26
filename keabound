@@ -174,7 +174,7 @@ relier_gui() {     # $1 = setup.sh ou setup-dhcp.sh
 oublier_empreinte() {
   local p f=$DONNEES/ssh/known_hosts
   [ -f "$f" ] || return 0
-  p=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }')
+  p=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" && !p { p = $2 } END { print p }')
   for p in "$HOTE" "[$HOTE]:${p:-22}"; do runuser -u keabound -- ssh-keygen -q -R "$p" -f "$f" >/dev/null 2>&1 || true; done
   rm -f "$f.old"
 }
