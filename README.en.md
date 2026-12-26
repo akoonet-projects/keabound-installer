@@ -141,17 +141,7 @@ As root, in the container (`pct enter ID`) or on the machine:
 
 The interface announces new versions of Keabound-GUI. To install it: `keabound update`.
 
-`keabound update` changes neither your Unbound configuration, nor Kea's. In `gui.env`, it only adds settings that have appeared since. Installation and updates always take the latest published version of Keabound-GUI. If the new interface does not start, the previous one is put back.
-
-### From 2026.12.8 or earlier
-
-The SSH accounts used by the interface are renamed: `unboundgui` becomes `keaboundgui`, and `unboundgui-dhcp` becomes `keaboundgui-dhcp`. `keabound update` takes care of it, without interrupting DNS or DHCP: the new accounts are added, the interface switches to them, then the old ones are removed, usually within 10 minutes.
-
-If SSH restricts the allowed accounts on this server, add both new names to `AllowUsers` **before** updating. Otherwise the interface keeps using the old accounts; in that case, add the new names, reload SSH, then run `keabound status`.
-
-Backups made by the agents before the change stay in `/var/backups/unbound-gui` and `/var/backups/unbound-gui-dhcp`.
-
-### Docker equivalents
+`keabound update` changes neither your Unbound configuration, nor Kea's, nor `gui.env`. Installation and updates always take the latest published version of Keabound-GUI. If the new interface does not start, the previous one is put back.
 
 Only update Keabound-GUI this way: here it runs without Docker, and its own `install.sh` does not apply. Where its documentation mentions `.env` and `docker compose`, use:
 
@@ -191,7 +181,7 @@ bash /opt/keabound/gui/server/setup.sh --uninstall
 bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
 systemctl disable --now keabound-gui
 apt purge unbound kea-dhcp4-server kea-dhcp6-server kea-common
-rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /var/backups/keabound-gui /var/backups/keabound-gui-dhcp /var/backups/unbound-gui /var/backups/unbound-gui-dhcp /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
+rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /var/backups/keabound-gui /var/backups/keabound-gui-dhcp /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
 userdel keabound
 systemctl daemon-reload
 ```
@@ -203,7 +193,7 @@ bash /opt/keabound/gui/server/setup.sh --uninstall
 bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
 for s in keabound-gui unbound kea-dhcp4 kea-dhcp6; do rc-service --ifstarted $s stop; rc-update del $s default || true; done
 apk del unbound kea-dhcp4 kea-dhcp6
-rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /var/backups/keabound-gui /var/backups/keabound-gui-dhcp /var/backups/unbound-gui /var/backups/unbound-gui-dhcp /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /etc/periodic/daily/keabound-apk /usr/local/sbin/keabound
+rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /var/backups/keabound-gui /var/backups/keabound-gui-dhcp /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /etc/periodic/daily/keabound-apk /usr/local/sbin/keabound
 userdel keabound
 ```
 

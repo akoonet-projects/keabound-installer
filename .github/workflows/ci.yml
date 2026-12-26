@@ -15,14 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cas: ["lxc debian/13", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25",
-              "passage debian/13", "passage ubuntu/24.04", "passage ubuntu/26.04", "passage alpine/3.23", "passage alpine/3.25",
-              "passage debian/13 dhcp-arrete", "passage debian/13 allowusers", "passage alpine/3.25 dhcp-arrete"]
+        cas: ["lxc debian/13", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-          fetch-depth: 0      # pour tester la mise a jour depuis une version precedente
       - run: shellcheck -S warning *.sh keabound tests/*.sh
       - run: sudo bash tests/proxmox.sh
       - name: Installer Incus

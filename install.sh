@@ -302,6 +302,7 @@ if [ ! -f "$ETC/gui.env" ]; then
   mkdir -p /run/sshd
   ssh-keygen -A >/dev/null       # Alpine ne les cree qu'au premier demarrage de SSH
   PORT_SSH=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { p = p ? p : $2 } END { print p ? p : 22 }')
+  PORT_TLS=443; [ -z "$(ss -Hltn 'sport = :443')" ] || PORT_TLS=8443
   cat > "$ETC/gui.env" <<E
 # Reglages de Keabound-GUI. Ensuite : systemctl restart keabound-gui
 DATA=$DONNEES
@@ -314,16 +315,14 @@ MESURE_MINUTES=5
 JETON_METRIQUES=
 # "oui" si l'acces se fait uniquement en HTTPS, derriere un proxy
 HTTPS=non
+# Port HTTPS, utilise une fois un certificat installe dans l'interface
+PORT_HTTPS=$PORT_TLS
+PORT_TLS=$PORT_TLS
+COMMANDE_MAJ="keabound update"
 PYTHONDONTWRITEBYTECODE=1
 E
   chown root:keabound "$ETC/gui.env"; chmod 640 "$ETC/gui.env"
 fi
-# Reglages apparus depuis, ajoutes sans toucher aux autres
-if ! grep -q '^PORT_HTTPS=' "$ETC/gui.env"; then
-  PORT_TLS=443; [ -z "$(ss -Hltn 'sport = :443')" ] || PORT_TLS=8443
-  { echo "# Port HTTPS, utilise une fois un certificat installe dans l'interface"; echo "PORT_HTTPS=$PORT_TLS"; echo "PORT_TLS=$PORT_TLS"; } >> "$ETC/gui.env"
-fi
-grep -q '^COMMANDE_MAJ=' "$ETC/gui.env" || echo 'COMMANDE_MAJ="keabound update"' >> "$ETC/gui.env"
 
 if [ $SYSTEME = debian ]; then
 cat > /etc/systemd/system/keabound-gui.service <<S
@@ -422,11 +421,6 @@ CLE=$(cat "$DONNEES/ssh/id_ed25519.pub")
 bash "$OPT/gui/server/setup.sh" "$CLE" "$HOTE"
 if [ -f "$DONNEES/dhcp.json" ] && grep -q "\"$HOTE\"" "$DONNEES/dhcp.json" && svc_actif dhcp4; then
   bash "$OPT/gui/server/setup-dhcp.sh" "$CLE" "$HOTE"
-elif id unboundgui-dhcp >/dev/null 2>&1 && ! grep -qs "\"$HOTE\"" "$DONNEES/dhcp.json" "$DONNEES/dhcp_secours.json" &&
-  ! grep -qvF "$(cut -d ' ' -f 2 <<<"$CLE")" /var/lib/unbound-gui-dhcp/.ssh/authorized_keys; then
-  # DHCP arrete par « keabound dhcp off » : l'interface ne l'utilise plus, elle ne demandera donc pas le retrait de
-  # l'ancien compte. Personne d'autre ne s'en sert, puisque seule sa cle y est acceptee.
-  SUDO_USER=keaboundgui-dhcp bash "$OPT/gui/server/keabound-gui-dhcp-agent" nettoyer >/dev/null
 fi
 grep -q 'Agents à jour' <<<"$(gui agents)" || stop "Keabound-GUI ne joint pas Unbound en SSH : keabound status" "Keabound-GUI cannot reach Unbound over SSH: keabound status"
 for d in "$OPT"/gui-*; do [ "$d" = "$NEUF" ] || [ "$d" = "$ANCIEN" ] || rm -rf "$d"; done
