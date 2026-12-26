@@ -61,7 +61,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keaboun
 
 Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lancez `bash debian.sh` dans ce dossier.
 
-Le script propose l'adresse et la passerelle de la machine, et demande le domaine local et la plage DHCP. Il s'arrête sans rien modifier si l'adresse vient d'un serveur DHCP, si le port 53 ou 8053 est déjà utilisé, ou si SSH limite les comptes autorisés sans accepter `unboundgui`.
+Le script propose l'adresse et la passerelle de la machine, et demande le domaine local et la plage DHCP. Il s'arrête sans rien modifier si l'adresse vient d'un serveur DHCP, si le port 53 ou 8053 est déjà utilisé, ou si SSH limite les comptes autorisés sans accepter `keaboundgui` et `keaboundgui-dhcp`.
 
 Sans questions : `OUI=1 DOMAINE=maison.lan bash debian.sh`. Autres variables : `IP`, `PASSERELLE`, `PLAGE`, `IP6`, `PLAGE6`, `LANGUE`.
 
@@ -143,6 +143,16 @@ L'interface annonce les nouvelles versions de Keabound-GUI. Pour l'installer : `
 
 `keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea. Dans `gui.env`, elle n'ajoute que les réglages apparus depuis. L'installation et la mise à jour prennent toujours la dernière version publiée de Keabound-GUI. Si la nouvelle interface ne démarre pas, la précédente est remise.
 
+### Depuis la 2026.12.8 ou une version plus ancienne
+
+Les comptes SSH utilisés par l'interface changent de nom : `unboundgui` devient `keaboundgui`, et `unboundgui-dhcp` devient `keaboundgui-dhcp`. `keabound update` s'en occupe, sans couper ni le DNS ni le DHCP : les nouveaux comptes sont ajoutés, l'interface passe dessus, puis les anciens sont retirés, en général dans les 10 minutes.
+
+Si SSH limite les comptes autorisés sur ce serveur, ajoutez les deux nouveaux noms à `AllowUsers` **avant** la mise à jour. Sinon, l'interface continue avec les anciens comptes ; ajoutez alors les nouveaux noms, rechargez SSH, puis lancez `keabound status`.
+
+Les sauvegardes faites par les agents avant le changement restent dans `/var/backups/unbound-gui` et `/var/backups/unbound-gui-dhcp`.
+
+### Équivalences avec Docker
+
 Mettez Keabound-GUI à jour uniquement de cette façon : ici, il fonctionne sans Docker et son propre `install.sh` ne convient pas. Là où sa documentation parle de `.env` et de `docker compose`, utilisez :
 
 | Dans la documentation de Keabound-GUI | Ici |
@@ -181,7 +191,7 @@ bash /opt/keabound/gui/server/setup.sh --uninstall
 bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
 systemctl disable --now keabound-gui
 apt purge unbound kea-dhcp4-server kea-dhcp6-server kea-common
-rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
+rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /var/backups/keabound-gui /var/backups/keabound-gui-dhcp /var/backups/unbound-gui /var/backups/unbound-gui-dhcp /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
 userdel keabound
 systemctl daemon-reload
 ```
@@ -193,7 +203,7 @@ bash /opt/keabound/gui/server/setup.sh --uninstall
 bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
 for s in keabound-gui unbound kea-dhcp4 kea-dhcp6; do rc-service --ifstarted $s stop; rc-update del $s default || true; done
 apk del unbound kea-dhcp4 kea-dhcp6
-rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /etc/periodic/daily/keabound-apk /usr/local/sbin/keabound
+rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /var/backups/keabound-gui /var/backups/keabound-gui-dhcp /var/backups/unbound-gui /var/backups/unbound-gui-dhcp /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /etc/periodic/daily/keabound-apk /usr/local/sbin/keabound
 userdel keabound
 ```
 

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 R=10.67.0
-ici() { incus exec debian -- "$@"; }
+ici() { incus exec debian --env GUI_ESSAI="${GUI_ESSAI:-}" -- "$@"; }
 titre() { echo; echo "### VM : $1"; }
 contient() { grep "$@" >/dev/null; }
 incus network create kb1 ipv4.address=$R.1/24 ipv4.nat=true ipv6.address=none ipv4.dhcp.ranges=$R.200-$R.250
@@ -27,7 +27,7 @@ ici sh -c 'systemd-run -q --unit=occupe python3 -m http.server 8053; sleep 2'
 refus 'utilise déjà'
 ici systemctl stop occupe
 ici sh -c 'echo "AllowUsers admin" > /etc/ssh/sshd_config.d/essai.conf'
-refus 'unboundgui unboundgui-dhcp'
+refus 'keaboundgui keaboundgui-dhcp'
 
 ici ip addr add $R.60/24 dev "$carte"
 refus_paquets() { if ici env OUI=1 IP=$R.60/24 bash /root/k/debian.sh > /tmp/refus 2>&1; then exit 1; fi; tail -1 /tmp/refus; contient 'adresse principale' /tmp/refus; ici test ! -e /usr/sbin/unbound; }
@@ -37,7 +37,7 @@ ici ip addr del $R.60/24 dev "$carte"
 ici rm -rf /etc/keabound /opt/keabound
 
 titre "Installation, avec SSH sur le port 2222 et AllowUsers"
-ici sh -c 'printf "Port 2222\nAllowUsers admin unboundgui unboundgui-dhcp\n" > /etc/ssh/sshd_config.d/essai.conf; systemctl disable -q --now ssh.socket 2>/dev/null; systemctl enable -q ssh.service; systemctl restart ssh.service'
+ici sh -c 'printf "Port 2222\nAllowUsers admin keaboundgui keaboundgui-dhcp\n" > /etc/ssh/sshd_config.d/essai.conf; systemctl disable -q --now ssh.socket 2>/dev/null; systemctl enable -q ssh.service; systemctl restart ssh.service'
 # Reponses au clavier : langue, IP, passerelle, domaine, plage, pas d'IPv6, confirmation
 printf 'fr\n\n\nmaison.lan\n\n\no\n' | ici bash /root/k/debian.sh | tee /tmp/install.log
 contient 'Mot de passe : ' /tmp/install.log
@@ -68,6 +68,7 @@ titre "Desinstallation du README"
 sed -n '/^Sur un Debian ou un Ubuntu, en root/,$p' README.md | sed -n '/^```bash/,/^```$/p' | grep -v '^```' | sed 's/^apt purge/apt-get purge -y -q/' > /tmp/retrait.sh
 ici sh -c 'cat > /root/retrait.sh' < /tmp/retrait.sh
 ici bash -e /root/retrait.sh > /tmp/retrait.log 2>&1 || { cat /tmp/retrait.log; exit 1; }
-for x in keabound unboundgui unboundgui-dhcp; do if ici id $x 2>/dev/null; then echo "compte $x encore present"; exit 1; fi; done
+for x in keabound keaboundgui keaboundgui-dhcp unboundgui unboundgui-dhcp; do if ici id $x 2>/dev/null; then echo "compte $x encore present"; exit 1; fi; done
 ici sh -c '[ ! -e /usr/sbin/unbound ] && [ ! -e /usr/sbin/kea-dhcp4 ] && [ ! -e /etc/keabound ]'
+ici sh -c 'r=$(find /usr/local /etc /var/lib /var/backups /opt -name "*bound*gui*" -o -name "keabound*" 2>/dev/null); [ -z "$r" ] || { echo "reste : $r"; exit 1; }'
 echo; echo 'debian.sh : tout est OK'

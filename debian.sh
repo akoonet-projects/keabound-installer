@@ -45,8 +45,8 @@ principal() {
   echo
 
   sshd=$( [ ! -x /usr/sbin/sshd ] || { mkdir -p /run/sshd; /usr/sbin/sshd -T 2>/dev/null; } || true)
-  if grep -qiE '^allow(users|groups) ' <<<"$sshd" && ! grep -qiE '^allowusers unboundgui$' <<<"$sshd"; then
-    stop "SSH limite les comptes autorisés. Ajoutez « unboundgui unboundgui-dhcp » à AllowUsers dans sshd_config, rechargez SSH, puis relancez ce script" "SSH restricts the allowed accounts. Add \"unboundgui unboundgui-dhcp\" to AllowUsers in sshd_config, reload SSH, then run this script again"
+  if grep -qiE '^allow(users|groups) ' <<<"$sshd" && ! { grep -qix 'allowusers keaboundgui' <<<"$sshd" && grep -qix 'allowusers keaboundgui-dhcp' <<<"$sshd"; }; then
+    stop "SSH limite les comptes autorisés. Ajoutez « keaboundgui keaboundgui-dhcp » à AllowUsers dans sshd_config, rechargez SSH, puis relancez ce script" "SSH restricts the allowed accounts. Add \"keaboundgui keaboundgui-dhcp\" to AllowUsers in sshd_config, reload SSH, then run this script again"
   fi
 
   carte=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)

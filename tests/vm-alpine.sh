@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 R=10.68.0
-ici() { incus exec debian -- "$@"; }
+ici() { incus exec debian --env GUI_ESSAI="${GUI_ESSAI:-}" -- "$@"; }
 titre() { echo; echo "### VM Alpine : $1"; }
 contient() { grep "$@" >/dev/null; }
 pret() { for _ in $(seq 120); do if ici getent hosts dl-cdn.alpinelinux.org >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
@@ -47,6 +47,7 @@ titre "Desinstallation du README"
 sed -n '/^Sur Alpine, en root/,$p' README.md | sed -n '/^```sh/,/^```$/p' | grep -v '^```' > /tmp/retrait.sh
 ici sh -c 'cat > /root/retrait.sh' < /tmp/retrait.sh
 ici sh -e /root/retrait.sh > /tmp/retrait.log 2>&1 || { cat /tmp/retrait.log; exit 1; }
-for x in keabound unboundgui unboundgui-dhcp; do if ici id $x 2>/dev/null; then echo "compte $x encore present"; exit 1; fi; done
+for x in keabound keaboundgui keaboundgui-dhcp unboundgui unboundgui-dhcp; do if ici id $x 2>/dev/null; then echo "compte $x encore present"; exit 1; fi; done
 ici sh -c '[ ! -e /usr/sbin/unbound ] && [ ! -e /usr/sbin/kea-dhcp4 ] && [ ! -e /etc/keabound ]'
+ici sh -c 'r=$(find /usr/local /etc /var/lib /var/backups /opt -name "*bound*gui*" -o -name "keabound*" 2>/dev/null); [ -z "$r" ] || { echo "reste : $r"; exit 1; }'
 echo; echo 'alpine.sh : tout est OK'

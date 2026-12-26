@@ -1,12 +1,11 @@
 #!/bin/bash
 # Test de bout en bout dans un vrai LXC non privilegie (Incus) : tests/lxc.sh debian/13, ou alpine/3.25
-# Avec un commit en plus, installe d'abord cette ancienne version puis la met a jour
 # A lancer sur une machine jetable, en root, avec Incus initialise.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 IMAGE=${1:-debian/13}; SYS=${IMAGE%%/*}
 R=10.66.0
-ici() { incus exec keabound -- "$@"; }
+ici() { incus exec keabound --env GUI_ESSAI="${GUI_ESSAI:-}" -- "$@"; }
 contient() { grep "$@" >/dev/null; }     # lit tout, contrairement a grep -q
 titre() { echo; echo "### $1"; }
 incus network create kb0 ipv4.address=$R.1/24 ipv4.nat=true ipv6.address=fd66::1/64 ipv6.nat=true ipv4.dhcp.ranges=$R.200-$R.250
@@ -29,20 +28,10 @@ tar -cz VERSION install.sh services.sh keabound cherche-dhcp.py | ici tar -xz -C
 printf '%s\n' "IP=$R.53/24" "PASSERELLE=$R.1" DOMAINE=maison.lan "PLAGE=$R.100-$R.149" IP6=fd66::53/64 PLAGE6=fd66::1000-fd66::1fff LANGUE=fr | ici tee /etc/keabound/keabound.conf >/dev/null
 
 titre "Installation"
-if [ -z "${2:-}" ]; then
-  ici bash /root/k/install.sh | tee /tmp/install.log
-else
-  ici mkdir /root/ancien; git -c safe.directory='*' archive "$2" | ici tar -x -C /root/ancien
-  ici bash /root/ancien/install.sh > /tmp/install.log
-  ici sh -c 'sha256sum /etc/unbound/unbound.conf /etc/kea/*.conf > /root/conf; cp /etc/keabound/gui.env /root/gui.env'
-  # La 2026.12.5 ne savait pas sauvegarder si Kea n'avait jamais demarre : install.sh fait la mise a jour sans elle
-  if [ "$SYS" = alpine ]; then ici keabound update /root/k; else ici bash /root/k/install.sh; fi
-  ici sha256sum -c --quiet /root/conf
-  ici sh -c 'head -n "$(wc -l < /root/gui.env)" /etc/keabound/gui.env | cmp - /root/gui.env'      # rien de change, seulement des ajouts
-fi
+ici bash /root/k/install.sh | tee /tmp/install.log
 MDP=$(sed -n 's/.*Mot de passe : //p' /tmp/install.log); [ ${#MDP} = 20 ]
 DERNIERE=$(git ls-remote --tags https://github.com/akoonet-projects/keabound-gui | grep -oE '20[0-9]{2}\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-ici grep -x "VERSION = '$DERNIERE'" /opt/keabound/gui/app/app.py      # la derniere interface publiee
+[ -n "${GUI_ESSAI:-}" ] || ici grep -x "VERSION = '$DERNIERE'" /opt/keabound/gui/app/app.py      # la derniere interface publiee
 ici keabound status
 if ici pgrep -x kea-dhcp4; then echo 'Kea ne doit pas demarrer seul'; exit 1; fi
 ici keabound test || echo '::warning::resolution Internet incomplete depuis cette machine'
@@ -68,6 +57,9 @@ ici keabound dhcp on
 ici keabound status | contient 'Serveur DHCP : agent à jour'
 page_dhcp() { curl -fs -b /tmp/c http://$R.53:8053/api/dhcp | tee /tmp/dhcp.json | python3 -c 'import json, sys; r = json.load(sys.stdin); assert r["type"] == "kea" and not r["erreur"] and not r["alertes"] and r["droits"], r; assert len(r["appareils"]) >= int(sys.argv[1]), r' "$1"; }
 page_dhcp 0
+
+ici bash -s < tests/ancien_nom.sh
+[ "$(ici cat /var/lib/keabound/comptes.json | tr -d '[:space:]')" = '[]' ]
 
 titre "Un vrai client recoit une adresse de Kea, et son DNS"
 incus launch images:debian/13 client -n kb0
@@ -112,9 +104,9 @@ ici keabound status | tee /tmp/etat
 dig +short @$R.53 keabound.maison.lan | contient -x "$R.53"
 
 titre "Interface : redemarrer Unbound, et modifier les noms"
-ici sh -c 'runuser -u keabound -- ssh -q -i /var/lib/keabound/ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/keabound/ssh/known_hosts unboundgui@'$R.53' redemarrer' | contient redemarre
+ici sh -c 'runuser -u keabound -- ssh -q -i /var/lib/keabound/ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/keabound/ssh/known_hosts keaboundgui@'$R.53' redemarrer' | contient redemarre
 dig +short @$R.53 keabound.maison.lan | contient -x "$R.53"
-ici sh -c 'runuser -u keabound -- ssh -q -i /var/lib/keabound/ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/keabound/ssh/known_hosts unboundgui@'$R.53' etat' | contient actif=oui
+ici sh -c 'runuser -u keabound -- ssh -q -i /var/lib/keabound/ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/keabound/ssh/known_hosts keaboundgui@'$R.53' etat' | contient actif=oui
 
 titre "Mise a jour : les reglages restent, une sauvegarde est faite"
 ici sh -c 'echo "# essai" >> /etc/unbound/unbound.conf; sha256sum /etc/unbound/unbound.conf /etc/kea/*.conf /etc/keabound/gui.env > /root/avant'

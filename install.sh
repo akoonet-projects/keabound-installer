@@ -265,11 +265,15 @@ fi
 
 # ---------- Keabound-GUI, sans Docker ----------
 # Le numero le plus eleve parmi les etiquettes 2026.12.21, sans l'API de GitHub, qui limite les demandes
+if [ -n "${GUI_ESSAI:-}" ]; then     # pour les tests : un commit precis, meme sans version publiee
+  GUI_COMMIT=$GUI_ESSAI GUI_VERSION="essai ${GUI_ESSAI:0:7}"
+else
 ETIQUETTES=$(git ls-remote --tags "$GUI_DEPOT") || stop "GitHub ne répond pas : dernière version de Keabound-GUI inconnue" "GitHub does not answer: latest version of Keabound-GUI unknown"
 GUI_VERSION=$(sed -nE 's#.*\trefs/tags/(20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,3})$#\1#p' <<<"$ETIQUETTES" | sort -V | tail -n 1)
 [ -n "$GUI_VERSION" ] || stop "aucune version de Keabound-GUI trouvée" "no version of Keabound-GUI found"
 # Le commit de cette etiquette ; la ligne en ^{} s'il s'agit d'une etiquette annotee
 GUI_COMMIT=$(awk -v r="refs/tags/$GUI_VERSION" '$2 == r || $2 == r "^{}" { c = $1 } END { print c }' <<<"$ETIQUETTES")
+fi
 etape "Keabound-GUI $GUI_VERSION" "Keabound-GUI $GUI_VERSION"
 ANCIEN=$(readlink "$OPT/gui" || true)
 NEUF=$OPT/gui-${GUI_COMMIT:0:12}
@@ -278,6 +282,8 @@ if [ ! -f "$NEUF/complet" ] || ! "$NEUF/venv/bin/python" -c 'import flask, waitr
   rm -rf "$NEUF"; git init -q "$NEUF"
   git -C "$NEUF" fetch -q --depth 1 "$GUI_DEPOT" "$GUI_COMMIT" || stop "téléchargement de Keabound-GUI impossible" "cannot download Keabound-GUI"
   git -C "$NEUF" -c advice.detachedHead=false checkout -q "$GUI_COMMIT"
+  # Jusqu'a la 2026.12.21, les agents et leurs comptes portaient l'ancien nom, que ces scripts n'emploient plus
+  [ -f "$NEUF/server/keabound-gui-agent" ] || { rm -rf "$NEUF"; stop "Keabound-GUI $GUI_VERSION est trop ancien pour cette version de Keabound : il faut la 2026.12.22 ou une plus récente" "Keabound-GUI $GUI_VERSION is too old for this version of Keabound: 2026.12.22 or later is required"; }
   rm -rf "$NEUF/.git" "$NEUF/docs" "$NEUF/tests"
   python3 -m venv "$NEUF/venv"
   "$NEUF/venv/bin/pip" install -q --disable-pip-version-check --no-cache-dir --require-hashes --only-binary :all: -r "$NEUF/requirements.txt"
@@ -416,6 +422,11 @@ CLE=$(cat "$DONNEES/ssh/id_ed25519.pub")
 bash "$OPT/gui/server/setup.sh" "$CLE" "$HOTE"
 if [ -f "$DONNEES/dhcp.json" ] && grep -q "\"$HOTE\"" "$DONNEES/dhcp.json" && svc_actif dhcp4; then
   bash "$OPT/gui/server/setup-dhcp.sh" "$CLE" "$HOTE"
+elif id unboundgui-dhcp >/dev/null 2>&1 && ! grep -qs "\"$HOTE\"" "$DONNEES/dhcp.json" "$DONNEES/dhcp_secours.json" &&
+  ! grep -qvF "$(cut -d ' ' -f 2 <<<"$CLE")" /var/lib/unbound-gui-dhcp/.ssh/authorized_keys; then
+  # DHCP arrete par « keabound dhcp off » : l'interface ne l'utilise plus, elle ne demandera donc pas le retrait de
+  # l'ancien compte. Personne d'autre ne s'en sert, puisque seule sa cle y est acceptee.
+  SUDO_USER=keaboundgui-dhcp bash "$OPT/gui/server/keabound-gui-dhcp-agent" nettoyer >/dev/null
 fi
 grep -q 'Agents à jour' <<<"$(gui agents)" || stop "Keabound-GUI ne joint pas Unbound en SSH : keabound status" "Keabound-GUI cannot reach Unbound over SSH: keabound status"
 for d in "$OPT"/gui-*; do [ "$d" = "$NEUF" ] || [ "$d" = "$ANCIEN" ] || rm -rf "$d"; done

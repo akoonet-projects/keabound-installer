@@ -3,6 +3,9 @@ on:
   push:
     branches: ["**"]
   pull_request:
+# Version de Keabound-GUI a tester ; vide pour la derniere publiee
+env:
+  GUI_ESSAI: ddf0c7ae51526fa2a279b8ce3e1c12d35a0f8d87
 permissions:
   contents: read
 jobs:
@@ -12,7 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cas: ["lxc debian/13", "lxc debian/13 f3e2512", "lxc alpine/3.25 f3e2512", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25"]
+        cas: ["lxc debian/13", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25",
+              "passage debian/13", "passage ubuntu/24.04", "passage ubuntu/26.04", "passage alpine/3.23", "passage alpine/3.25",
+              "passage debian/13 dhcp-arrete", "passage debian/13 allowusers", "passage alpine/3.25 dhcp-arrete"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -29,7 +34,7 @@ jobs:
       - name: ${{ matrix.cas }}
         env:
           CAS: ${{ matrix.cas }}
-        run: set -- $CAS; sudo bash "tests/$1.sh" "$2" "${3:-}"
+        run: set -- $CAS; sudo GUI_ESSAI="$GUI_ESSAI" bash "tests/$1.sh" "$2" "${3:-}"
       - if: failure()
         run: |
           for c in keabound debian; do sudo incus exec $c -- sh -c 'if command -v journalctl >/dev/null; then journalctl -n 80 --no-pager; else tail -n 25 /var/log/messages /var/log/unbound/unbound.log /var/log/keabound-gui.log; rc-status -a; fi' || true; done
