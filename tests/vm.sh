@@ -58,6 +58,7 @@ incus exec client2 -- getent hosts debian.maison.lan
 titre "Redemarrage, mise a jour et seconde installation refusee"
 incus restart debian
 for _ in $(seq 90); do if curl -fs -o /dev/null http://$R.53:8053/; then break; fi; sleep 1; done
+for _ in $(seq 60); do if ici true 2>/dev/null; then break; fi; sleep 1; done
 ici keabound update /root/k > /tmp/maj.log || { cat /tmp/maj.log; exit 1; }
 ici keabound status | tee /tmp/etat
 [ "$(grep -c ' active$' /tmp/etat)" = 4 ]

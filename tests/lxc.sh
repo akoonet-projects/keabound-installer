@@ -1,5 +1,6 @@
 #!/bin/bash
 # Test de bout en bout dans un vrai LXC non privilegie (Incus) : tests/lxc.sh debian/13, ou alpine/3.25
+# Avec un commit en plus, installe d'abord cette ancienne version puis la met a jour
 # A lancer sur une machine jetable, en root, avec Incus initialise.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,11 +29,23 @@ tar -cz VERSION install.sh services.sh keabound cherche-dhcp.py | ici tar -xz -C
 printf '%s\n' "IP=$R.53/24" "PASSERELLE=$R.1" DOMAINE=maison.lan "PLAGE=$R.100-$R.149" IP6=fd66::53/64 PLAGE6=fd66::1000-fd66::1fff LANGUE=fr | ici tee /etc/keabound/keabound.conf >/dev/null
 
 titre "Installation"
-ici bash /root/k/install.sh | tee /tmp/install.log
+if [ -z "${2:-}" ]; then
+  ici bash /root/k/install.sh | tee /tmp/install.log
+else
+  ici mkdir /root/ancien; git -c safe.directory='*' archive "$2" | ici tar -x -C /root/ancien
+  ici bash /root/ancien/install.sh > /tmp/install.log
+  ici sh -c 'sha256sum /etc/unbound/unbound.conf /etc/kea/*.conf > /root/conf; cp /etc/keabound/gui.env /root/gui.env'
+  # La 2026.12.5 ne savait pas sauvegarder si Kea n'avait jamais demarre : install.sh fait la mise a jour sans elle
+  if [ "$SYS" = alpine ]; then ici keabound update /root/k; else ici bash /root/k/install.sh; fi
+  ici sha256sum -c --quiet /root/conf
+  ici sh -c 'head -n "$(wc -l < /root/gui.env)" /etc/keabound/gui.env | cmp - /root/gui.env'      # rien de change, seulement des ajouts
+fi
 MDP=$(sed -n 's/.*Mot de passe : //p' /tmp/install.log); [ ${#MDP} = 20 ]
 ici keabound status
 if ici pgrep -x kea-dhcp4; then echo 'Kea ne doit pas demarrer seul'; exit 1; fi
 ici keabound test || echo '::warning::resolution Internet incomplete depuis cette machine'
+
+ici keabound backup      # avant tout demarrage de Kea
 
 titre "DNS depuis le reseau, en IPv4 et IPv6"
 dig +short @$R.53 keabound.maison.lan | contient -x "$R.53"
@@ -79,6 +92,15 @@ ici keabound dhcp restart
 [ "$(pid)" != "$avant" ]
 ici sed -i "s/$R.160 - $R.169/$R.100 - $R.149/" /etc/kea/kea-dhcp4.conf
 ici keabound dhcp reload
+
+titre "Nouveautes de l'interface : ping, Kea, mises a jour, HTTPS"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dns.example.net -addext subjectAltName=DNS:dns.example.net -keyout /tmp/cle.pem -out /tmp/cert.pem 2>/dev/null
+python3 tests/interface.py $R.53 "$MDP" $R
+[ "$(ici keabound status | head -1)" = "Keabound $(cat VERSION) - https://dns.example.net" ]
+curl -fs -o /dev/null --cacert /tmp/cert.pem --resolve dns.example.net:443:$R.53 https://dns.example.net/
+[ "$(curl -s -o /dev/null -w '%{redirect_url}' http://$R.53:8053/)" = https://dns.example.net/ ]
+ici keabound https off; curl -fs -o /dev/null http://$R.53:8053/
+ici sh -c 'runuser -u keabound -- lego --version'
 
 titre "Redemarrage du conteneur"
 incus restart keabound

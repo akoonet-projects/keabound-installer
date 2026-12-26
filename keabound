@@ -16,6 +16,11 @@ t() { if [ "$LANGUE" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 dire() { t "$1" "$2"; echo; }
 stop() { t "ERREUR : $1" "ERROR: $2" >&2; echo >&2; exit 1; }
 gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec /opt/keabound/gui/venv/bin/python app.py "$@"' _ "$@"; }
+demarrer_gui() {     # rend la main quand l'interface repond
+  svc keabound-gui start
+  for _ in $(seq 60); do if curl -s -m 3 -o /dev/null http://127.0.0.1:8053/; then return 0; fi; sleep 0.5; done
+  dire "L'interface tarde à répondre : $(journal_aide keabound-gui)" "The interface is slow to answer: $(journal_aide keabound-gui)" >&2
+}
 dhcp_gui() {   # $1 = contenu de dhcp.json, le reglage « serveur DHCP » d'unbound-gui
   runuser -u keabound -- sh -c 'umask 077; printf "%s\n" "$1" > "$2.neuf" && mv "$2.neuf" "$2"' _ "$1" "$DONNEES/dhcp.json"
 }
@@ -29,6 +34,7 @@ aide() {
   keabound dhcp reload         vérifie puis recharge la configuration de Kea, sans coupure
   keabound dhcp restart        vérifie la configuration puis redémarre Kea
   keabound dhcp off            arrête Kea
+  keabound https off           rouvre l'interface en HTTP, si son certificat pose problème
   keabound password            change le mot de passe du compte admin
   keabound backup              sauvegarde la configuration et les données
   keabound restore FICHIER     remet une sauvegarde en place
@@ -41,6 +47,7 @@ aide() {
   keabound dhcp reload         checks then reloads the Kea configuration, without interruption
   keabound dhcp restart        checks the configuration then restarts Kea
   keabound dhcp off            stops Kea
+  keabound https off           reopens the interface over HTTP, if its certificate is a problem
   keabound password            changes the admin password
   keabound backup              backs up configuration and data
   keabound restore FILE        restores a backup
@@ -49,7 +56,8 @@ aide() {
 
 etat() {
   local s
-  echo "Keabound $(cat $OPT/VERSION) - http://$HOTE:8053"
+  local a; a=$(gui https 2>/dev/null || true)
+  echo "Keabound $(cat $OPT/VERSION) - ${a:-http://$HOTE:8053}"
   for s in unbound keabound-gui $SSHD dhcp4 ${PLAGE6:+dhcp6}; do
     printf '  %-18s %s\n' "$(svc_nom "$s")" "$(svc_actif "$s" && echo active || echo inactive)"
   done
@@ -124,7 +132,7 @@ dhcp() {
       bash $OPT/gui/server/setup-dhcp.sh "$cle" "$HOTE"
       v=$(sed -n 's/^SERVEURS=[^,]*@\([0-9]*\).*/\1/p' /etc/keabound/gui.env)      # port de SSH
       dhcp_gui "{\"hote\": \"$HOTE\", \"port\": ${v:-22}}"
-      dire "DHCP démarré : $PLAGE${PLAGE6:+, $PLAGE6}" "DHCP started: $PLAGE${PLAGE6:+, $PLAGE6}" ;;
+      dire "DHCP démarré." "DHCP started." ;;
     reload|restart)
       dhcp_verifier
       dhcp_actif || stop "le DHCP est arrêté. Pour le démarrer : keabound dhcp on" "DHCP is stopped. To start it: keabound dhcp on"
@@ -148,12 +156,13 @@ dhcp() {
 sauvegarder() {
   local f
   install -d -m 700 $SAUVEGARDES
+  [ -d /var/lib/kea ] || install -d -m 750 -o "$KEA" -g "$KEA" /var/lib/kea
   f="$SAUVEGARDES/keabound-$(date +%Y%m%d-%H%M%S).tar.gz"
   svc keabound-gui stop           # base de donnees au repos
   if ! (umask 077; tar -C / -czf "$f" etc/unbound etc/kea etc/keabound var/lib/keabound var/lib/kea); then
-    svc keabound-gui start; rm -f "$f"; stop "sauvegarde impossible" "backup failed"
+    demarrer_gui; rm -f "$f"; stop "sauvegarde impossible" "backup failed"
   fi
-  svc keabound-gui start
+  demarrer_gui
   find $SAUVEGARDES -name 'keabound-*.tar.gz' | sort -r | tail -n +$((GARDE + 1)) | xargs -r rm -f
   dire "Sauvegarde : $f" "Backup: $f"
 }
@@ -172,7 +181,7 @@ restaurer() {
   done
   rm -rf "$tmp"
   unbound-checkconf >/dev/null
-  svc unbound restart; svc keabound-gui restart
+  svc unbound restart; demarrer_gui
   for v in 4 6; do if svc_actif "dhcp$v"; then svc "dhcp$v" restart; fi; done
   dire "Sauvegarde remise en place." "Backup restored."
 }
@@ -197,6 +206,7 @@ main() {
     status|statut) etat ;;
     test) tester ;;
     dhcp) dhcp "${@:2}" ;;
+    https) if [ "${2:-}" = off ]; then gui https --libre; else aide; exit 1; fi ;;
     password|motdepasse) gui motdepasse ;;
     backup|sauvegarde) sauvegarder ;;
     restore|restaurer) restaurer "${2:-}" ;;

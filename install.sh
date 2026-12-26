@@ -9,13 +9,18 @@ export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/s
 
 # Version d'unbound-gui testee avec cette version de Keabound
 GUI_DEPOT=https://github.com/akoonet-projects/unbound-gui
-GUI_COMMIT=a7d0ce6aa50d11ab2aa90a903143e500be032d30
+GUI_COMMIT=7bf2d58b93e475f0628ded18939122dae82a6d7c
+# lego obtient les certificats Let's Encrypt d'unbound-gui ; meme version que dans son image Docker
+LEGO=4.35.2
+declare -A LEGO_SOMME=([amd64]=ee5be4bf457de8e3efa86a51651c75c87f0ee0e4e9f3ae14f6034d68365770f3
+  [arm64]=e1f153179098d27ce044aaaa168c0e323d50ae71b0f1a147aa8ae49ac6b14d89)
 
 ETC=/etc/keabound CONF=/etc/keabound/keabound.conf OPT=/opt/keabound DONNEES=/var/lib/keabound
 ICI=$(cd "$(dirname "$0")" && pwd)
 t() { if [ "${LANGUE:-fr}" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 dire() { t "$1" "$2"; echo; }
 stop() { t "ERREUR : $1" "ERROR: $2" >&2; echo >&2; exit 1; }
+adresse() { local a; a=$(gui https 2>/dev/null || true); echo "${a:-http://$HOTE:8053}"; }
 etape() { echo; t "== $1" "== $2"; echo; }
 attendre() { local n=$1; shift; for _ in $(seq "$n"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
 gui() { runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; set +a; cd /opt/keabound/gui/app; exec /opt/keabound/gui/venv/bin/python app.py "$@"' _ "$@"; }
@@ -33,7 +38,7 @@ case "${ID:-}" in
     command -v rc-service >/dev/null || stop "OpenRC est nécessaire" "OpenRC is required" ;;
   *) stop "Debian 13, Ubuntu LTS ou Alpine est nécessaire" "Debian 13, Ubuntu LTS or Alpine is required" ;;
 esac
-case "$(uname -m)" in x86_64|aarch64) ;; *) stop "seuls amd64 et arm64 sont prévus" "only amd64 and arm64 are supported" ;; esac
+case "$(uname -m)" in x86_64) ARCHI=amd64 ;; aarch64) ARCHI=arm64 ;; *) stop "seuls amd64 et arm64 sont prévus" "only amd64 and arm64 are supported" ;; esac
 # shellcheck source=services.sh
 . "$ICI/services.sh"
 
@@ -59,14 +64,14 @@ if [ $SYSTEME = debian ]; then
   if [ -z "$MAJ" ] && [ ! -e $POLITIQUE ]; then printf '#!/bin/sh\nexit 101\n' > $POLITIQUE; chmod 755 $POLITIQUE; trap 'rm -f $POLITIQUE' EXIT; fi
   apt-get update -q
   apt-get install -y -q --no-install-recommends unbound dns-root-data kea-dhcp4-server kea-dhcp6-server openssh-server openssh-client sudo git \
-    curl ca-certificates iproute2 procps python3 python3-venv
+    curl ca-certificates openssl iproute2 procps python3 python3-venv
   [ -z "$MAJ" ] || apt-get upgrade -y -q
   if [ -z "$MAJ" ]; then rm -f $POLITIQUE; trap - EXIT; fi
 else
   apk update -q
   # Les agents d'unbound-gui sont ecrits pour les outils GNU, pas pour ceux de BusyBox
   apk add -q bash unbound dnssec-root kea-dhcp4 kea-dhcp6 openssh sudo shadow runuser flock coreutils findutils grep sed tar gawk \
-    procps-ng iproute2 util-linux-misc logrotate tzdata git curl ca-certificates python3
+    procps-ng iproute2 util-linux-misc logrotate tzdata git curl ca-certificates openssl perl python3
   [ -z "$MAJ" ] || apk upgrade -q
 fi
 
@@ -172,7 +177,7 @@ ${RESEAU6:+  access-control: $RESEAU6 allow
   harden-dnssec-stripped: yes
   extended-statistics: yes
   # Une adresse privee dans une reponse venue d'Internet est retiree (DNS rebinding).
-  # Les domaines ajoutes dans l'onglet Redirections n'y sont pas soumis.
+  # Les domaines ajoutes dans la page Noms, Redirections, n'y sont pas soumis.
   private-address: 10.0.0.0/8
   private-address: 172.16.0.0/12
   private-address: 192.168.0.0/16
@@ -197,6 +202,8 @@ U
 fi
 
 # ---------- Kea : configure, mais arrete ----------
+# Debian ne cree ce dossier qu'au premier demarrage de Kea
+[ -d /var/lib/kea ] || install -d -m 750 -o "$KEA" -g "$KEA" /var/lib/kea
 if [ -z "$MAJ" ]; then
   etape "Kea (préparé, mais arrêté)" "Kea (ready, but stopped)"
   for v in dhcp4 dhcp6; do svc_demarrage $v non; if svc_actif $v; then svc $v stop; fi; done
@@ -204,7 +211,7 @@ if [ -z "$MAJ" ]; then
   journal_kea() { [ $SYSTEME = debian ] || printf '\n    "loggers": [ { "name": "kea-dhcp%s", "severity": "INFO", "output-options": [ { "output": "syslog" } ] } ],' "$1"; }
   cat > /etc/kea/kea-dhcp4.conf <<K
 // Ecrit par Keabound a l'installation, jamais remplace ensuite.
-// Les reservations se gerent dans unbound-gui, onglet DHCP.
+// Les reservations se gerent dans unbound-gui, page Reseau.
 {
   "Dhcp4": {$(journal_kea 4)
     "interfaces-config": { "interfaces": [ "$CARTE" ] },
@@ -271,6 +278,12 @@ if [ ! -f "$NEUF/complet" ] || ! "$NEUF/venv/bin/python" -c 'import flask, waitr
   "$NEUF/venv/bin/pip" install -q --disable-pip-version-check --no-cache-dir --require-hashes --only-binary :all: -r "$NEUF/requirements.txt"
   touch "$NEUF/complet"
 fi
+if [ "$(/usr/local/bin/lego --version 2>/dev/null | awk '{ print $3 }')" != "$LEGO" ]; then
+  T=$(mktemp -d)
+  curl -fsSL "https://github.com/go-acme/lego/releases/download/v$LEGO/lego_v${LEGO}_linux_$ARCHI.tar.gz" -o "$T/lego.tar.gz" || stop "téléchargement de lego impossible" "cannot download lego"
+  echo "${LEGO_SOMME[$ARCHI]}  $T/lego.tar.gz" | sha256sum -c --quiet || stop "lego : empreinte inattendue" "lego: unexpected checksum"
+  tar -xzf "$T/lego.tar.gz" -C "$T" lego; install -D -m 755 "$T/lego" /usr/local/bin/lego; rm -rf "$T"
+fi
 id keabound >/dev/null 2>&1 || useradd --system --home-dir "$DONNEES" --shell /usr/sbin/nologin keabound
 install -d -m 700 -o keabound -g keabound "$DONNEES"
 if [ ! -f "$ETC/gui.env" ]; then
@@ -294,6 +307,13 @@ PYTHONDONTWRITEBYTECODE=1
 E
   chown root:keabound "$ETC/gui.env"; chmod 640 "$ETC/gui.env"
 fi
+# Reglages apparus depuis, ajoutes sans toucher aux autres
+if ! grep -q '^PORT_HTTPS=' "$ETC/gui.env"; then
+  PORT_TLS=443; [ -z "$(ss -Hltn 'sport = :443')" ] || PORT_TLS=8443
+  { echo "# Port HTTPS, utilise une fois un certificat installe dans l'interface"; echo "PORT_HTTPS=$PORT_TLS"; echo "PORT_TLS=$PORT_TLS"; } >> "$ETC/gui.env"
+fi
+grep -q '^COMMANDE_MAJ=' "$ETC/gui.env" || echo 'COMMANDE_MAJ="keabound update"' >> "$ETC/gui.env"
+
 if [ $SYSTEME = debian ]; then
 cat > /etc/systemd/system/keabound-gui.service <<S
 [Unit]
@@ -305,6 +325,8 @@ Wants=network-online.target
 User=keabound
 EnvironmentFile=$ETC/gui.env
 WorkingDirectory=$OPT/gui/app
+# Detection des appareils par ping, sans droit particulier
+ExecStartPre=-+/usr/sbin/sysctl -q -w "net.ipv4.ping_group_range=0 65534"
 ExecStart=$OPT/gui/venv/bin/python app.py
 Restart=on-failure
 RestartSec=5
@@ -312,7 +334,9 @@ UMask=0077
 MemoryMax=75%
 TasksMax=200
 NoNewPrivileges=yes
-CapabilityBoundingSet=
+# Seulement pour ouvrir le port 443
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 ProtectSystem=strict
 ReadWritePaths=$DONNEES
 ProtectHome=yes
@@ -337,6 +361,8 @@ command_args=app.py
 command_user=keabound:keabound
 directory=$OPT/gui/app
 no_new_privs=yes
+# Seulement pour ouvrir le port 443
+capabilities="^cap_net_bind_service"
 respawn_delay=5
 respawn_max=0
 output_log=/var/log/keabound-gui.log
@@ -348,6 +374,8 @@ depend() {
 }
 
 start_pre() {
+  # Detection des appareils par ping, sans droit particulier
+  sysctl -q -w "net.ipv4.ping_group_range=0 65534" >/dev/null 2>&1 || true
   checkpath -f -m 0640 -o keabound:keabound /var/log/keabound-gui.log
   set -a
   . $ETC/gui.env
@@ -366,6 +394,9 @@ cat > /etc/logrotate.d/keabound-gui <<'L'
   copytruncate
 }
 L
+# Alpine n'actualise pas seul la liste de ses paquets, que l'interface lit pour annoncer les mises a jour
+printf '#!/bin/sh\napk update -q && touch /var/cache/apk\n' > /etc/periodic/daily/keabound-apk; chmod 755 /etc/periodic/daily/keabound-apk
+rc-update -q add crond default 2>/dev/null || true; rc-service -q crond start 2>/dev/null || true
 fi
 svc_demarrage $SSHD oui || true
 svc $SSHD start 2>/dev/null || true
@@ -401,7 +432,7 @@ echo
 echo "------------------------------------------------------------"
 dire "Keabound $(cat "$OPT/VERSION") est prêt." "Keabound $(cat "$OPT/VERSION") is ready."
 echo
-echo "  http://$HOTE:8053"
+echo "  $(adresse)"
 if [ -n "$MDP" ]; then
   dire "  Compte : admin    Mot de passe : $MDP" "  Account: admin    Password: $MDP"
   dire "  Notez-le maintenant : il n'est gardé nulle part en clair." "  Write it down now: it is not stored in clear text anywhere."

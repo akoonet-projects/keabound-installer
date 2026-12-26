@@ -12,11 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cas: ["lxc debian/13", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25"]
+        cas: ["lxc debian/13", "lxc debian/13 f3e2512", "lxc alpine/3.25 f3e2512", "lxc alpine/3.23", "lxc alpine/3.25", "lxc ubuntu/24.04", "lxc ubuntu/26.04", "vm debian/13", "vm ubuntu/24.04", "vm ubuntu/26.04", "vm-alpine alpine/3.25"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0      # pour tester la mise a jour depuis une version precedente
       - run: shellcheck -S warning *.sh keabound tests/*.sh
       - run: sudo bash tests/proxmox.sh
       - name: Installer Incus
@@ -28,7 +29,7 @@ jobs:
       - name: ${{ matrix.cas }}
         env:
           CAS: ${{ matrix.cas }}
-        run: sudo bash "tests/${CAS% *}.sh" "${CAS#* }"
+        run: set -- $CAS; sudo bash "tests/$1.sh" "$2" "${3:-}"
       - if: failure()
         run: |
           for c in keabound debian; do sudo incus exec $c -- sh -c 'if command -v journalctl >/dev/null; then journalctl -n 80 --no-pager; else tail -n 25 /var/log/messages /var/log/unbound/unbound.log /var/log/keabound-gui.log; rc-status -a; fi' || true; done

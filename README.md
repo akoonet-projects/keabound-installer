@@ -64,7 +64,7 @@ Le script propose l'adresse et la passerelle de la machine, et demande le domain
 Sans questions : `OUI=1 DOMAINE=maison.lan bash debian.sh`. Autres variables : `IP`, `PASSERELLE`, `PLAGE`, `IP6`, `PLAGE6`, `LANGUE`.
 
 - Prévoyez 2 cœurs, 2 Go de mémoire et 8 Go de disque.
-- Le script ne change pas votre pare-feu. S'il y en a un, ouvrez au réseau local les ports 53 (UDP et TCP), 67 (UDP) et 8053 (TCP), plus 547 (UDP) pour DHCPv6. La machine doit aussi pouvoir se joindre elle-même en SSH.
+- Le script ne change pas votre pare-feu. S'il y en a un, ouvrez au réseau local les ports 53 (UDP et TCP), 67 (UDP), 8053 et 443 (TCP), plus 547 (UDP) pour DHCPv6. La machine doit aussi pouvoir se joindre elle-même en SSH.
 - `keabound update` met à jour tous les paquets de la machine.
 
 ## Installation sur Alpine
@@ -96,9 +96,9 @@ Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lanc
 keabound dhcp on
 ```
 
-La commande cherche d'abord un autre serveur DHCP en IPv4 et refuse de démarrer s'il en répond un. Elle relie ensuite Kea à l'onglet DHCP d'unbound-gui.
+La commande cherche d'abord un autre serveur DHCP en IPv4 et refuse de démarrer s'il en répond un. Elle relie ensuite Kea à unbound-gui, page Réseau.
 
-Les réservations se gèrent dans l'interface. Elles s'appliquent aussitôt. Les plages et les options se modifient dans `/etc/kea/kea-dhcp4.conf` (ou `kea-dhcp6.conf`), puis :
+Les réservations, les réseaux et les plages se gèrent dans l'interface, page Réseau. Elles s'appliquent aussitôt. Les autres options se modifient dans `/etc/kea/kea-dhcp4.conf` (ou `kea-dhcp6.conf`), puis :
 
 ```bash
 keabound dhcp reload
@@ -107,6 +107,14 @@ keabound dhcp reload
 La commande vérifie le fichier avant de le charger. S'il contient une erreur, elle l'affiche et Kea continue avec la configuration précédente. Les appareils déjà connectés prennent les nouveaux réglages au renouvellement de leur bail.
 
 En IPv6, c'est votre routeur qui doit indiquer aux appareils d'utiliser DHCPv6 (option « Managed » de ses annonces).
+
+## HTTPS
+
+Dans l'interface, Réglages > Interface, « Nom et certificat HTTPS » : donnez un nom à l'interface, puis importez votre certificat ou demandez-en un à Let's Encrypt ([mode d'emploi](https://github.com/akoonet-projects/unbound-gui#nom-et-certificat-https)).
+
+Le port HTTPS est le 443, ou le 8443 si le 443 était déjà pris à l'installation. Ouvrez-le dans votre pare-feu. Pour le changer, modifiez à la fois `PORT_HTTPS` et `PORT_TLS` dans `/etc/keabound/gui.env`, puis redémarrez `keabound-gui`.
+
+Si le certificat vous empêche d'entrer, `keabound https off` rouvre l'interface en HTTP.
 
 ## Commandes
 
@@ -119,6 +127,7 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine :
 | `keabound dhcp on` / `off` | démarre ou arrête Kea |
 | `keabound dhcp reload` | vérifie puis recharge la configuration de Kea, sans coupure |
 | `keabound dhcp restart` | vérifie la configuration, puis redémarre Kea |
+| `keabound https off` | rouvre l'interface en HTTP, si son certificat pose problème |
 | `keabound password` | change le mot de passe du compte `admin` |
 | `keabound backup` | sauvegarde dans `/var/backups/keabound` (les 5 dernières sont gardées) |
 | `keabound restore FICHIER` | remet une sauvegarde en place |
@@ -128,7 +137,9 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine :
 
 ## Mise à jour
 
-`keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea, ni `gui.env`. Chaque version de Keabound installe une version précise d'unbound-gui, celle avec laquelle elle a été testée. Si la nouvelle interface ne démarre pas, la précédente est remise.
+L'interface annonce les nouvelles versions d'unbound-gui. Si l'une reste annoncée après `keabound update`, Keabound ne l'a pas encore intégrée : elle arrivera avec sa prochaine version.
+
+`keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea. Dans `gui.env`, elle n'ajoute que les réglages apparus depuis. Chaque version de Keabound installe une version précise d'unbound-gui, celle avec laquelle elle a été testée. Si la nouvelle interface ne démarre pas, la précédente est remise.
 
 Mettez unbound-gui à jour uniquement de cette façon : ici, il fonctionne sans Docker et son propre `install.sh` ne convient pas. Là où sa documentation parle de `.env` et de `docker compose`, utilisez :
 
@@ -141,7 +152,7 @@ Mettez unbound-gui à jour uniquement de cette façon : ici, il fonctionne sans 
 
 ## À savoir
 
-- **Un seul conteneur est un point de panne unique** pour le DNS et le DHCP. Pour le DNS, ajoutez un second serveur Unbound dans l'onglet Serveurs de l'interface et annoncez les deux adresses dans Kea.
+- **Un seul conteneur est un point de panne unique** pour le DNS et le DHCP. Pour le DNS, ajoutez un second serveur Unbound dans Réglages > Serveurs et annoncez les deux adresses dans Kea.
 - **Pare-feu** : Unbound interroge directement les serveurs d'Internet. Le conteneur doit pouvoir sortir vers le port 53, en UDP et en TCP, vers toute adresse.
 - **Adresses privées** : une adresse privée renvoyée par un DNS d'Internet est retirée de la réponse (protection contre le « DNS rebinding »). Si un de vos domaines publics pointe vers une adresse interne, déclarez-le dans Noms locaux, ou ajoutez `private-domain: "exemple.fr"` à la section `server:` de `/etc/unbound/unbound.conf`.
 - **Sites demandés** : cette page demande `log-replies: yes` dans `/etc/unbound/unbound.conf`. C'est désactivé par défaut, car ce journal montre la navigation de chacun.
@@ -151,7 +162,7 @@ Mettez unbound-gui à jour uniquement de cette façon : ici, il fonctionne sans 
 ## Sécurité
 
 - N'exposez ni l'interface ni le port 53 sur Internet. Seul votre réseau local est autorisé à interroger Unbound.
-- L'interface est en HTTP. Pour du HTTPS, placez-la derrière un proxy, puis mettez `HTTPS=oui` dans `gui.env`.
+- L'interface s'ouvre d'abord en HTTP. Installez-y un certificat, comme indiqué dans [HTTPS](#https), ou placez-la derrière votre proxy HTTPS et mettez `HTTPS=oui` dans `gui.env`.
 - unbound-gui tourne sous un compte sans droits et ne joint Unbound et Kea que par une clé SSH limitée à ses propres agents.
 - Les sauvegardes contiennent cette clé : ne les partagez pas.
 
@@ -168,7 +179,7 @@ bash /opt/keabound/gui/server/setup.sh --uninstall
 bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
 systemctl disable --now keabound-gui
 apt purge unbound kea-dhcp4-server kea-dhcp6-server kea-common
-rm -rf /opt/keabound /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
+rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /etc/systemd/system/keabound-gui.service /usr/local/sbin/keabound
 userdel keabound
 systemctl daemon-reload
 ```
@@ -180,6 +191,15 @@ bash /opt/keabound/gui/server/setup.sh --uninstall
 bash /opt/keabound/gui/server/setup-dhcp.sh --uninstall
 for s in keabound-gui unbound kea-dhcp4 kea-dhcp6; do rc-service --ifstarted $s stop; rc-update del $s default || true; done
 apk del unbound kea-dhcp4 kea-dhcp6
-rm -rf /opt/keabound /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /usr/local/sbin/keabound
+rm -rf /opt/keabound /usr/local/bin/lego /etc/keabound /var/lib/keabound /var/backups/keabound /etc/unbound /etc/kea /var/lib/kea /var/log/unbound /var/log/keabound-gui.log /etc/init.d/keabound-gui /etc/logrotate.d/unbound /etc/logrotate.d/keabound-gui /etc/periodic/daily/keabound-apk /usr/local/sbin/keabound
 userdel keabound
 ```
+
+## Licence
+
+[MIT + Commons Clause](LICENSE), © 2026 Jérôme Roseau.
+
+- **Autorisé** : utiliser Keabound chez vous ou dans votre entreprise, le modifier et le partager gratuitement, en gardant le texte de la licence.
+- **Interdit** : le vendre, ou vendre un service dont la valeur repose surtout sur lui, y compris l'hébergement ou l'assistance.
+
+Ce résumé ne remplace pas le [texte de la licence](LICENSE). Unbound, Kea, unbound-gui et lego gardent chacun leur propre licence.
