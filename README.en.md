@@ -25,8 +25,6 @@ On the Proxmox host, as root:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/proxmox.sh)"
 ```
 
-As long as this repository is private, that command does not work: copy the whole folder to the host, then run `bash proxmox.sh` in it.
-
 The script asks its questions, then shows the address of the interface and the password of the `admin` account. **Write it down: it is shown only once.**
 
 | Question | Suggested value |
@@ -43,6 +41,7 @@ The script asks its questions, then shows the address of the interface and the p
 To skip all questions:
 
 ```bash
+curl -fsSLO https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/proxmox.sh
 LANGUE=en OUI=1 IP=192.168.1.53/24 PASSERELLE=192.168.1.1 DOMAINE=home.lan bash proxmox.sh
 ```
 
@@ -59,11 +58,9 @@ apt install -y curl
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/debian.sh)"
 ```
 
-As long as this repository is private, copy the whole folder to the machine, then run `bash debian.sh` in it.
-
 The script suggests the machine's own address and gateway, and asks for the local domain and the DHCP range. It stops without changing anything if the address comes from a DHCP server, if port 53 or 8053 is already in use, or if SSH restricts the allowed accounts without accepting `keaboundgui` and `keaboundgui-dhcp`.
 
-Without questions: `LANGUE=en OUI=1 DOMAINE=home.lan bash debian.sh`. Other variables: `IP`, `PASSERELLE`, `PLAGE`, `IP6`, `PLAGE6`.
+Without questions, after downloading `debian.sh`: `LANGUE=en OUI=1 DOMAINE=home.lan bash debian.sh`. Other variables: `IP`, `PASSERELLE`, `PLAGE`, `IP6`, `PLAGE6`.
 
 - Plan for 2 cores, 2 GB of memory and 8 GB of disk.
 - The script does not change your firewall. If there is one, open ports 53 (UDP and TCP), 67 (UDP), 8053 and 443 (TCP) to the local network, plus 547 (UDP) for DHCPv6. The machine must also be able to reach itself over SSH.
@@ -77,7 +74,7 @@ For a physical or virtual machine, with a **dedicated** Alpine 3.23 or later and
 sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/alpine.sh)"
 ```
 
-As long as this repository is private, copy the whole folder to the machine, then run `sh alpine.sh` in it. The questions, variables, ports to open and `keabound` commands are the same as on Debian.
+The questions, variables, ports to open and `keabound` commands are the same as on Debian.
 
 | | Debian, Ubuntu | Alpine |
 |---|---|---|
