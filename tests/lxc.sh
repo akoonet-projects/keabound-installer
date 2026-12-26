@@ -41,6 +41,8 @@ else
   ici sh -c 'head -n "$(wc -l < /root/gui.env)" /etc/keabound/gui.env | cmp - /root/gui.env'      # rien de change, seulement des ajouts
 fi
 MDP=$(sed -n 's/.*Mot de passe : //p' /tmp/install.log); [ ${#MDP} = 20 ]
+DERNIERE=$(git ls-remote --tags https://github.com/akoonet-projects/keabound-gui | grep -oE '20[0-9]{2}\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+ici grep -x "VERSION = '$DERNIERE'" /opt/keabound/gui/app/app.py      # la derniere interface publiee
 ici keabound status
 if ici pgrep -x kea-dhcp4; then echo 'Kea ne doit pas demarrer seul'; exit 1; fi
 ici keabound test || echo '::warning::resolution Internet incomplete depuis cette machine'

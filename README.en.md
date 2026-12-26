@@ -139,9 +139,9 @@ As root, in the container (`pct enter ID`) or on the machine:
 
 ## Updating
 
-The interface announces new versions of Keabound-GUI. If one is still announced after `keabound update`, Keabound does not include it yet: it will come with its next version.
+The interface announces new versions of Keabound-GUI. To install it: `keabound update`.
 
-`keabound update` changes neither your Unbound configuration, nor Kea's. In `gui.env`, it only adds settings that have appeared since. Each version of Keabound installs one specific version of Keabound-GUI, the one it was tested with. If the new interface does not start, the previous one is put back.
+`keabound update` changes neither your Unbound configuration, nor Kea's. In `gui.env`, it only adds settings that have appeared since. Installation and updates always take the latest published version of Keabound-GUI. If the new interface does not start, the previous one is put back.
 
 Only update Keabound-GUI this way: here it runs without Docker, and its own `install.sh` does not apply. Where its documentation mentions `.env` and `docker compose`, use:
 

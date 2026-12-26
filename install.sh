@@ -7,9 +7,8 @@ set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# Version de Keabound-GUI testee avec cette version de Keabound
+# L'interface : toujours sa derniere version publiee
 GUI_DEPOT=https://github.com/akoonet-projects/keabound-gui
-GUI_COMMIT=cf4f4b8a0ffd238e6bae9aa7486defd1fc6e923f
 # lego obtient les certificats Let's Encrypt de Keabound-GUI ; meme version que dans son image Docker
 LEGO=4.35.2
 declare -A LEGO_SOMME=([amd64]=ee5be4bf457de8e3efa86a51651c75c87f0ee0e4e9f3ae14f6034d68365770f3
@@ -265,7 +264,13 @@ K
 fi
 
 # ---------- Keabound-GUI, sans Docker ----------
-etape "Keabound-GUI" "Keabound-GUI"
+# Le numero le plus eleve parmi les etiquettes 2026.12.21, sans l'API de GitHub, qui limite les demandes
+ETIQUETTES=$(git ls-remote --tags "$GUI_DEPOT") || stop "GitHub ne répond pas : dernière version de Keabound-GUI inconnue" "GitHub does not answer: latest version of Keabound-GUI unknown"
+GUI_VERSION=$(sed -nE 's#.*\trefs/tags/(20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,3})$#\1#p' <<<"$ETIQUETTES" | sort -V | tail -n 1)
+[ -n "$GUI_VERSION" ] || stop "aucune version de Keabound-GUI trouvée" "no version of Keabound-GUI found"
+# Le commit de cette etiquette ; la ligne en ^{} s'il s'agit d'une etiquette annotee
+GUI_COMMIT=$(awk -v r="refs/tags/$GUI_VERSION" '$2 == r || $2 == r "^{}" { c = $1 } END { print c }' <<<"$ETIQUETTES")
+etape "Keabound-GUI $GUI_VERSION" "Keabound-GUI $GUI_VERSION"
 ANCIEN=$(readlink "$OPT/gui" || true)
 NEUF=$OPT/gui-${GUI_COMMIT:0:12}
 # Refait aussi apres un changement de version de Python

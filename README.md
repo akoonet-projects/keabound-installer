@@ -139,9 +139,9 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine :
 
 ## Mise à jour
 
-L'interface annonce les nouvelles versions de Keabound-GUI. Si l'une reste annoncée après `keabound update`, Keabound ne l'a pas encore intégrée : elle arrivera avec sa prochaine version.
+L'interface annonce les nouvelles versions de Keabound-GUI. Pour l'installer : `keabound update`.
 
-`keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea. Dans `gui.env`, elle n'ajoute que les réglages apparus depuis. Chaque version de Keabound installe une version précise de Keabound-GUI, celle avec laquelle elle a été testée. Si la nouvelle interface ne démarre pas, la précédente est remise.
+`keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea. Dans `gui.env`, elle n'ajoute que les réglages apparus depuis. L'installation et la mise à jour prennent toujours la dernière version publiée de Keabound-GUI. Si la nouvelle interface ne démarre pas, la précédente est remise.
 
 Mettez Keabound-GUI à jour uniquement de cette façon : ici, il fonctionne sans Docker et son propre `install.sh` ne convient pas. Là où sa documentation parle de `.env` et de `docker compose`, utilisez :
 
