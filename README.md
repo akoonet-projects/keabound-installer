@@ -132,7 +132,7 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine :
 | `keabound https off` | rouvre l'interface en HTTP, si son certificat pose problème |
 | `keabound password` | change le mot de passe du compte `admin` |
 | `keabound backup` | sauvegarde dans `/var/backups/keabound` (les 5 dernières sont gardées) |
-| `keabound restore FICHIER` | remet une sauvegarde en place |
+| `keabound restore FICHIER` | remet une sauvegarde en place, même après une réinstallation à la même adresse |
 | `keabound update` | sauvegarde, puis met à jour le système, Keabound-GUI et Keabound |
 
 `keabound update DOSSIER` prend les fichiers dans un dossier au lieu de GitHub.
@@ -151,6 +151,17 @@ Mettez Keabound-GUI à jour uniquement de cette façon : ici, il fonctionne sans
 | `docker compose up -d` | `systemctl restart keabound-gui` |
 | `docker compose logs` | `journalctl -u keabound-gui` |
 | volume `donnees` | `/var/lib/keabound` |
+| `docker compose exec … app.py motdepasse` | `keabound password` |
+| `docker compose exec … app.py https --libre` | `keabound https off` |
+| `/var/lib/docker/volumes/unbound-gui_donnees/_data/securite.log` (Wazuh, fail2ban) | `/var/lib/keabound/securite.log` |
+
+Pour fail2ban, retirez aussi la ligne `chain = DOCKER-USER` de la prison : sans Docker, la chaîne par défaut convient.
+
+`keabound backup` sauvegarde toute la machine. Pour la sauvegarde chiffrée de l'interface seule, avec le mot de passe dans un fichier lisible par root seul :
+
+```bash
+runuser -u keabound -- bash -c 'set -a; . /etc/keabound/gui.env; cd /opt/keabound/gui/app; ../venv/bin/python app.py sauvegarde' < /root/mot-de-passe-sauvegarde > /root/keabound-gui-$(date +%F).sauvegarde
+```
 
 ## À savoir
 

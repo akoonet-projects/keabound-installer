@@ -36,14 +36,15 @@ refus_paquets
 ici ip addr del $R.60/24 dev "$carte"
 ici rm -rf /etc/keabound /opt/keabound
 
-titre "Installation, avec SSH sur le port 2222 et AllowUsers"
+titre "Installation, avec SSH sur le port 2222, AllowUsers et un nom de machine de 40 caracteres"
+LONG=debian-$(printf 'a%.0s' $(seq 33)); ici sh -c "echo $LONG > /etc/hostname; hostname $LONG; echo 127.0.1.1 $LONG >> /etc/hosts"
 ici sh -c 'printf "Port 2222\nAllowUsers admin keaboundgui keaboundgui-dhcp\n" > /etc/ssh/sshd_config.d/essai.conf; systemctl disable -q --now ssh.socket 2>/dev/null; systemctl enable -q ssh.service; systemctl restart ssh.service'
 # Reponses au clavier : langue, IP, passerelle, domaine, plage, pas d'IPv6, confirmation
 printf 'fr\n\n\nmaison.lan\n\n\no\n' | ici bash /root/k/debian.sh | tee /tmp/install.log
 contient 'Mot de passe : ' /tmp/install.log
 ici keabound status
 ici keabound test || echo '::warning::resolution Internet incomplete depuis cette machine'
-dig +short @$R.53 debian.maison.lan | contient -x "$R.53"
+dig +short @$R.53 "$LONG.maison.lan" | contient -x "$R.53"
 ici sh -c 'aa-status 2>/dev/null | grep -E "unbound|kea" || true'
 
 titre "DHCP"
@@ -53,7 +54,7 @@ ici keabound status | contient 'Serveur DHCP : agent à jour'
 incus launch images:debian/13 client2 -n kb1
 for _ in $(seq 40); do if incus exec client2 -- ip -4 addr show eth0 | contient -E "$R\.1[0-9][0-9]/"; then break; fi; sleep 1; done
 incus exec client2 -- ip -4 addr show eth0 | grep -E "$R\.1[0-9][0-9]/"
-incus exec client2 -- getent hosts debian.maison.lan
+incus exec client2 -- getent hosts "$LONG.maison.lan"
 
 titre "Redemarrage, mise a jour et seconde installation refusee"
 incus restart debian

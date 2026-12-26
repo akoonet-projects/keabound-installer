@@ -5,7 +5,7 @@ on:
   pull_request:
 # Version de Keabound-GUI a tester ; vide pour la derniere publiee
 env:
-  GUI_ESSAI: ddf0c7ae51526fa2a279b8ce3e1c12d35a0f8d87
+  GUI_ESSAI: ''
 permissions:
   contents: read
 jobs:

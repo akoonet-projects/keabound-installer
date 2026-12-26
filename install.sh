@@ -303,12 +303,13 @@ if [ ! -f "$ETC/gui.env" ]; then
   ssh-keygen -A >/dev/null       # Alpine ne les cree qu'au premier demarrage de SSH
   PORT_SSH=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { p = p ? p : $2 } END { print p ? p : 22 }')
   PORT_TLS=443; [ -z "$(ss -Hltn 'sport = :443')" ] || PORT_TLS=8443
+  # Keabound-GUI accepte 30 caracteres au plus pour le nom d'un serveur
   cat > "$ETC/gui.env" <<E
 # Reglages de Keabound-GUI. Ensuite : systemctl restart keabound-gui
 DATA=$DONNEES
 PORT=8053
 PORT_WEB=8053
-SERVEURS=$NOM=$HOTE@$PORT_SSH
+SERVEURS=${NOM:0:30}=$HOTE@$PORT_SSH
 IP_DOCKER=$HOTE
 HEURE_LISTES=4
 MESURE_MINUTES=5

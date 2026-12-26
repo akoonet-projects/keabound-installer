@@ -167,6 +167,18 @@ sauvegarder() {
   dire "Sauvegarde : $f" "Backup: $f"
 }
 
+# La sauvegarde peut venir d'avant une reinstallation : la cle de l'interface et l'empreinte SSH de cette machine ont alors change
+relier_gui() {     # $1 = setup.sh ou setup-dhcp.sh
+  bash "$OPT/gui/server/$1" "$(cat $DONNEES/ssh/id_ed25519.pub)" "$HOTE" >/dev/null || { demarrer_gui; stop "l'interface n'est pas reliée : keabound update" "the interface is not linked: keabound update"; }
+}
+oublier_empreinte() {
+  local p f=$DONNEES/ssh/known_hosts
+  [ -f "$f" ] || return 0
+  p=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }')
+  for p in "$HOTE" "[$HOTE]:${p:-22}"; do runuser -u keabound -- ssh-keygen -q -R "$p" -f "$f" >/dev/null 2>&1 || true; done
+  rm -f "$f.old"
+}
+
 restaurer() {
   local f=${1:-} tmp v
   [ -f "$f" ] || stop "fichier introuvable : $f" "file not found: $f"
@@ -181,8 +193,13 @@ restaurer() {
   done
   rm -rf "$tmp"
   unbound-checkconf >/dev/null
-  svc unbound restart; demarrer_gui
+  svc unbound restart
+  for _ in $(seq 40); do if unbound-control status >/dev/null 2>&1; then break; fi; sleep 0.5; done
   for v in 4 6; do if svc_actif "dhcp$v"; then svc "dhcp$v" restart; fi; done
+  oublier_empreinte
+  relier_gui setup.sh
+  if grep -qs "\"$HOTE\"" $DONNEES/dhcp.json && svc_actif dhcp4; then sleep 2; relier_gui setup-dhcp.sh; fi
+  demarrer_gui
   dire "Sauvegarde remise en place." "Backup restored."
 }
 

@@ -118,9 +118,22 @@ curl -fs -H 'Content-Type: application/json' -d "{\"mot_de_passe\":\"$MDP\"}" ht
 titre "Restauration"
 ici sh -c 'echo "   local-data: \"essai.maison.lan A 10.66.0.9\"" >> /etc/unbound/a-records.conf; unbound-control reload'
 dig +short @$R.53 essai.maison.lan | contient -x 10.66.0.9
+# Comme apres une reinstallation : autre cle autorisee, autre empreinte SSH de la machine
+reinstaller() { ici bash -c 'rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; if [ -d /run/systemd/system ]; then systemctl restart ssh; else rc-service -q sshd restart; fi; rm -f /tmp/autre*; ssh-keygen -q -t ed25519 -N "" -f /tmp/autre; for f in /var/lib/keabound-gui*/.ssh/authorized_keys; do sed -i "s#ssh-ed25519 .*#$(cut -d" " -f1,2 /tmp/autre.pub)#" "$f"; done'; }
+reinstaller
+if ici keabound status | contient 'Agents à jour'; then echo 'la liaison devait etre rompue'; exit 1; fi
 ici sh -c 'keabound restore "$(ls /var/backups/keabound/*.tar.gz | head -1)"'
 [ -z "$(dig +short @$R.53 essai.maison.lan)" ]
 ici keabound status | contient 'Agents à jour'
+reinstaller
+ici sh -c 'keabound restore "$(ls /var/backups/keabound/*.tar.gz | tail -1)"'      # celle-ci connait le serveur DHCP
+ici keabound status | tee /tmp/etat
+grep -q 'Agents à jour' /tmp/etat; grep -q 'Serveur DHCP : agent à jour' /tmp/etat
+
+titre "Sauvegarde chiffree de l'interface, commande du README"
+printf '%s\n' "$MDP" | ici tee /root/mot-de-passe-sauvegarde >/dev/null
+grep '^runuser .*app.py sauvegarde' README.md | ici bash -e
+ici sh -c 'head -c 11 /root/keabound-gui-*.sauvegarde' | contient unbound-gui
 
 titre "Arret du DHCP, et refus d'ecraser une machine existante"
 ici keabound dhcp off
