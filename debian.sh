@@ -1,12 +1,12 @@
 #!/bin/bash
-# Keabound : installe Unbound, Kea et unbound-gui sur un Debian 13 ou un Ubuntu
+# Keabound : installe Unbound, Kea et Keabound-GUI sur un Debian 13 ou un Ubuntu
 # 24.04 ou 26.04 dedie, machine physique ou virtuelle (ou sur un Alpine, par alpine.sh). A lancer en root sur cette machine.
 # Chaque question peut etre evitee avec une variable : IP, PASSERELLE, IP6, DOMAINE,
 # PLAGE, PLAGE6, LANGUE, et OUI=1 pour accepter les valeurs proposees.
 set -euo pipefail
 export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
-ARCHIVE=https://codeload.github.com/akoonet-projects/keabound/tar.gz/refs/heads/main
+ARCHIVE=https://codeload.github.com/akoonet-projects/keabound-installer/tar.gz/refs/heads/main
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 ici=$(cd "$(dirname "${BASH_SOURCE[0]:-/}")" 2>/dev/null && pwd || true)
 if [ ! -f "$ici/install.sh" ] || [ ! -f "$ici/proxmox.sh" ]; then
@@ -41,7 +41,7 @@ principal() {
 
   demander LANGUE "Langue / Language (fr, en)" fr est_langue
   echo
-  dire "Keabound : Unbound (DNS), Kea (DHCP) et unbound-gui sur cette machine" "Keabound: Unbound (DNS), Kea (DHCP) and unbound-gui on this machine"
+  dire "Keabound : Unbound (DNS), Kea (DHCP) et Keabound-GUI sur cette machine" "Keabound: Unbound (DNS), Kea (DHCP) and Keabound-GUI on this machine"
   echo
 
   sshd=$( [ ! -x /usr/sbin/sshd ] || { mkdir -p /run/sshd; /usr/sbin/sshd -T 2>/dev/null; } || true)

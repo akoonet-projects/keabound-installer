@@ -7,10 +7,10 @@ set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# Version d'unbound-gui testee avec cette version de Keabound
-GUI_DEPOT=https://github.com/akoonet-projects/unbound-gui
-GUI_COMMIT=7bf2d58b93e475f0628ded18939122dae82a6d7c
-# lego obtient les certificats Let's Encrypt d'unbound-gui ; meme version que dans son image Docker
+# Version de Keabound-GUI testee avec cette version de Keabound
+GUI_DEPOT=https://github.com/akoonet-projects/keabound-gui
+GUI_COMMIT=cf4f4b8a0ffd238e6bae9aa7486defd1fc6e923f
+# lego obtient les certificats Let's Encrypt de Keabound-GUI ; meme version que dans son image Docker
 LEGO=4.35.2
 declare -A LEGO_SOMME=([amd64]=ee5be4bf457de8e3efa86a51651c75c87f0ee0e4e9f3ae14f6034d68365770f3
   [arm64]=e1f153179098d27ce044aaaa168c0e323d50ae71b0f1a147aa8ae49ac6b14d89)
@@ -69,7 +69,7 @@ if [ $SYSTEME = debian ]; then
   if [ -z "$MAJ" ]; then rm -f $POLITIQUE; trap - EXIT; fi
 else
   apk update -q
-  # Les agents d'unbound-gui sont ecrits pour les outils GNU, pas pour ceux de BusyBox
+  # Les agents de Keabound-GUI sont ecrits pour les outils GNU, pas pour ceux de BusyBox
   apk add -q bash unbound dnssec-root kea-dhcp4 kea-dhcp6 openssh sudo shadow runuser flock coreutils findutils grep sed tar gawk \
     procps-ng iproute2 util-linux-misc logrotate tzdata git curl ca-certificates openssl perl python3
   [ -z "$MAJ" ] || apk upgrade -q
@@ -121,7 +121,7 @@ if [ -z "$MAJ" ]; then
   PROPRE=""
   if [ $SYSTEME = alpine ]; then
     install -d -m 750 -o unbound -g unbound /var/log/unbound
-    # Un journal a part : unbound-gui sait le lire pour « Sites demandes »
+    # Un journal a part : Keabound-GUI sait le lire pour « Sites demandes »
     PROPRE='  chroot: ""
   pidfile: "/run/unbound.pid"
   trust-anchor-file: "/usr/share/dnssec-root/trusted-key.key"
@@ -153,7 +153,7 @@ R
   fi
   cat > /etc/unbound/unbound.conf <<U
 # Ecrit par Keabound a l'installation, jamais remplace ensuite.
-# Noms, blocages, redirections et reseaux autorises se gerent dans unbound-gui.
+# Noms, blocages, redirections et reseaux autorises se gerent dans Keabound-GUI.
 include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"
 server:
 $PROPRE  interface: 127.0.0.1
@@ -186,7 +186,7 @@ ${RESEAU6:+  access-control: $RESEAU6 allow
   private-address: fe80::/10
   # Le domaine local ne sort jamais sur Internet
   local-zone: "$DOMAINE" static
-  # "yes" est necessaire pour la page « Sites demandes » d'unbound-gui
+  # "yes" est necessaire pour la page « Sites demandes » de Keabound-GUI
   log-replies: no
 U
   if [ ! -f /etc/unbound/a-records.conf ]; then
@@ -211,7 +211,7 @@ if [ -z "$MAJ" ]; then
   journal_kea() { [ $SYSTEME = debian ] || printf '\n    "loggers": [ { "name": "kea-dhcp%s", "severity": "INFO", "output-options": [ { "output": "syslog" } ] } ],' "$1"; }
   cat > /etc/kea/kea-dhcp4.conf <<K
 // Ecrit par Keabound a l'installation, jamais remplace ensuite.
-// Les reservations se gerent dans unbound-gui, page Reseau.
+// Les reservations se gerent dans Keabound-GUI, page Reseau.
 {
   "Dhcp4": {$(journal_kea 4)
     "interfaces-config": { "interfaces": [ "$CARTE" ] },
@@ -264,14 +264,14 @@ K
   for v in 4 ${PLAGE6:+6}; do chown "$KEA:$KEA" "/etc/kea/kea-dhcp$v.conf"; chmod 640 "/etc/kea/kea-dhcp$v.conf"; done
 fi
 
-# ---------- unbound-gui, sans Docker ----------
-etape "unbound-gui" "unbound-gui"
+# ---------- Keabound-GUI, sans Docker ----------
+etape "Keabound-GUI" "Keabound-GUI"
 ANCIEN=$(readlink "$OPT/gui" || true)
 NEUF=$OPT/gui-${GUI_COMMIT:0:12}
 # Refait aussi apres un changement de version de Python
 if [ ! -f "$NEUF/complet" ] || ! "$NEUF/venv/bin/python" -c 'import flask, waitress, dns, markupsafe' 2>/dev/null; then
   rm -rf "$NEUF"; git init -q "$NEUF"
-  git -C "$NEUF" fetch -q --depth 1 "$GUI_DEPOT" "$GUI_COMMIT" || stop "téléchargement d'unbound-gui impossible" "cannot download unbound-gui"
+  git -C "$NEUF" fetch -q --depth 1 "$GUI_DEPOT" "$GUI_COMMIT" || stop "téléchargement de Keabound-GUI impossible" "cannot download Keabound-GUI"
   git -C "$NEUF" -c advice.detachedHead=false checkout -q "$GUI_COMMIT"
   rm -rf "$NEUF/.git" "$NEUF/docs" "$NEUF/tests"
   python3 -m venv "$NEUF/venv"
@@ -292,7 +292,7 @@ if [ ! -f "$ETC/gui.env" ]; then
   ssh-keygen -A >/dev/null       # Alpine ne les cree qu'au premier demarrage de SSH
   PORT_SSH=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { p = p ? p : $2 } END { print p ? p : 22 }')
   cat > "$ETC/gui.env" <<E
-# Reglages d'unbound-gui. Ensuite : systemctl restart keabound-gui
+# Reglages de Keabound-GUI. Ensuite : systemctl restart keabound-gui
 DATA=$DONNEES
 PORT=8053
 PORT_WEB=8053
@@ -317,7 +317,7 @@ grep -q '^COMMANDE_MAJ=' "$ETC/gui.env" || echo 'COMMANDE_MAJ="keabound update"'
 if [ $SYSTEME = debian ]; then
 cat > /etc/systemd/system/keabound-gui.service <<S
 [Unit]
-Description=unbound-gui (Keabound)
+Description=Keabound-GUI (Keabound)
 After=network-online.target unbound.service ssh.service
 Wants=network-online.target
 
@@ -354,7 +354,7 @@ else
 cat > /etc/init.d/keabound-gui <<S
 #!/sbin/openrc-run
 name="keabound-gui"
-description="unbound-gui (Keabound)"
+description="Keabound-GUI (Keabound)"
 supervisor=supervise-daemon
 command=$OPT/gui/venv/bin/python
 command_args=app.py
@@ -405,14 +405,14 @@ ln -sfn "$NEUF" "$OPT/gui"
 svc_demarrage keabound-gui oui; svc keabound-gui restart
 if ! attendre 30 repond; then
   if [ -n "$ANCIEN" ] && [ "$ANCIEN" != "$NEUF" ]; then ln -sfn "$ANCIEN" "$OPT/gui"; svc keabound-gui restart; fi
-  stop "unbound-gui ne démarre pas : $(journal_aide keabound-gui)" "unbound-gui does not start: $(journal_aide keabound-gui)"
+  stop "Keabound-GUI ne démarre pas : $(journal_aide keabound-gui)" "Keabound-GUI does not start: $(journal_aide keabound-gui)"
 fi
 CLE=$(cat "$DONNEES/ssh/id_ed25519.pub")
 bash "$OPT/gui/server/setup.sh" "$CLE" "$HOTE"
 if [ -f "$DONNEES/dhcp.json" ] && grep -q "\"$HOTE\"" "$DONNEES/dhcp.json" && svc_actif dhcp4; then
   bash "$OPT/gui/server/setup-dhcp.sh" "$CLE" "$HOTE"
 fi
-grep -q 'Agents à jour' <<<"$(gui agents)" || stop "unbound-gui ne joint pas Unbound en SSH : keabound status" "unbound-gui cannot reach Unbound over SSH: keabound status"
+grep -q 'Agents à jour' <<<"$(gui agents)" || stop "Keabound-GUI ne joint pas Unbound en SSH : keabound status" "Keabound-GUI cannot reach Unbound over SSH: keabound status"
 for d in "$OPT"/gui-*; do [ "$d" = "$NEUF" ] || [ "$d" = "$ANCIEN" ] || rm -rf "$d"; done
 
 # ---------- commande keabound ----------

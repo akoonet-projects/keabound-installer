@@ -2,7 +2,7 @@
 # Keabound sur un Alpine Linux dedie. A lancer en root sur cette machine.
 # Alpine n'a pas bash : ce fichier l'installe, puis pose les memes questions que debian.sh.
 set -eu
-ARCHIVE=https://codeload.github.com/akoonet-projects/keabound/tar.gz/refs/heads/main
+ARCHIVE=https://codeload.github.com/akoonet-projects/keabound-installer/tar.gz/refs/heads/main
 [ "$(id -u)" = 0 ] || { echo "ERREUR : à lancer en root / ERROR: run this as root" >&2; exit 1; }
 [ -f /etc/alpine-release ] || { echo "ERREUR : ce n'est pas Alpine Linux / ERROR: this is not Alpine Linux" >&2; exit 1; }
 apk add -q bash coreutils grep iproute2 procps-ng

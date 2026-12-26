@@ -4,7 +4,7 @@ set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
-ARCHIVE=https://codeload.github.com/akoonet-projects/keabound/tar.gz/refs/heads/main
+ARCHIVE=https://codeload.github.com/akoonet-projects/keabound-installer/tar.gz/refs/heads/main
 OPT=/opt/keabound DONNEES=/var/lib/keabound SAUVEGARDES=/var/backups/keabound GARDE=5
 [ "$(id -u)" = 0 ] || { echo "root ?" >&2; exit 1; }
 # shellcheck source=services.sh
@@ -21,7 +21,7 @@ demarrer_gui() {     # rend la main quand l'interface repond
   for _ in $(seq 60); do if curl -s -m 3 -o /dev/null http://127.0.0.1:8053/; then return 0; fi; sleep 0.5; done
   dire "L'interface tarde à répondre : $(journal_aide keabound-gui)" "The interface is slow to answer: $(journal_aide keabound-gui)" >&2
 }
-dhcp_gui() {   # $1 = contenu de dhcp.json, le reglage « serveur DHCP » d'unbound-gui
+dhcp_gui() {   # $1 = contenu de dhcp.json, le reglage « serveur DHCP » de Keabound-GUI
   runuser -u keabound -- sh -c 'umask 077; printf "%s\n" "$1" > "$2.neuf" && mv "$2.neuf" "$2"' _ "$1" "$DONNEES/dhcp.json"
 }
 

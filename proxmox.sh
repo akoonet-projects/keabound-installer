@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keabound : cree un LXC Debian 13, Ubuntu ou Alpine avec Unbound, Kea et unbound-gui.
+# Keabound : cree un LXC Debian 13, Ubuntu ou Alpine avec Unbound, Kea et Keabound-GUI.
 # A lancer en root sur l'hote Proxmox VE.
 # Chaque question peut etre evitee avec une variable : SYSTEME (debian, ubuntu ou alpine), CTID, IP, PASSERELLE, IP6,
 # PASSERELLE6, DOMAINE, PLAGE, PLAGE6, PONT, VLAN, STOCKAGE, NOM, LANGUE, et OUI=1
@@ -7,7 +7,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-ARCHIVE=https://codeload.github.com/akoonet-projects/keabound/tar.gz/refs/heads/main
+ARCHIVE=https://codeload.github.com/akoonet-projects/keabound-installer/tar.gz/refs/heads/main
 LANGUE=${LANGUE:-}
 t() { if [ "$LANGUE" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 dire() { t "$1" "$2"; echo; }
@@ -65,7 +65,7 @@ main() {
 
   demander LANGUE "Langue / Language (fr, en)" fr est_langue
   echo
-  dire "Keabound : un LXC avec Unbound (DNS), Kea (DHCP) et unbound-gui" "Keabound: one LXC with Unbound (DNS), Kea (DHCP) and unbound-gui"
+  dire "Keabound : un LXC avec Unbound (DNS), Kea (DHCP) et Keabound-GUI" "Keabound: one LXC with Unbound (DNS), Kea (DHCP) and Keabound-GUI"
   echo
 
   local pont_defaut stockages stockage_defaut passerelle_defaut stock_modeles modele motif net ici base f
@@ -129,7 +129,7 @@ main() {
   [ -z "$IP6" ] || net+=",ip6=$IP6${PASSERELLE6:+,gw6=$PASSERELLE6}"
   pct create "$CTID" "$base" --hostname "$NOM" --searchdomain "$DOMAINE" --unprivileged 1 --features nesting=1 \
     --cores 2 --memory 2048 --swap 512 --rootfs "$STOCKAGE:8" --net0 "$net" --onboot 1 --startup order=1 \
-    --timezone host --description "Keabound : Unbound + Kea + unbound-gui - http://${IP%/*}:8053"
+    --timezone host --description "Keabound : Unbound + Kea + Keabound-GUI - http://${IP%/*}:8053"
   cree=1
   pct start "$CTID"
   for f in $(seq 30); do

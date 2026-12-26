@@ -6,7 +6,9 @@ A ready-to-use DNS and DHCP server, for Proxmox VE, Debian 13, Ubuntu LTS or Alp
 
 - **[Unbound](https://nlnetlabs.nl/projects/unbound/)**: recursive DNS resolver, with DNSSEC;
 - **[Kea](https://www.isc.org/kea/)**: DHCP server, for IPv4 and, if you want it, IPv6;
-- **[unbound-gui](https://github.com/akoonet-projects/unbound-gui)**: the web interface that manages both, already connected.
+- **[Keabound-GUI](https://github.com/akoonet-projects/keabound-gui)**: the web interface that manages both, already connected.
+
+This repository, `keabound-installer`, installs everything, interface included. If you already have your own Unbound or Kea servers, you only need [Keabound-GUI](https://github.com/akoonet-projects/keabound-gui).
 
 ## Disclaimer
 
@@ -20,7 +22,7 @@ You need Proxmox VE on an amd64 processor, with a Debian 13, Ubuntu (24.04 or 26
 On the Proxmox host, as root:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound/main/proxmox.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/proxmox.sh)"
 ```
 
 As long as this repository is private, that command does not work: copy the whole folder to the host, then run `bash proxmox.sh` in it.
@@ -54,7 +56,7 @@ For a physical or virtual machine. You need a **dedicated** Debian 13, Ubuntu 24
 
 ```bash
 apt install -y curl
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound/main/debian.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/debian.sh)"
 ```
 
 As long as this repository is private, copy the whole folder to the machine, then run `bash debian.sh` in it.
@@ -72,7 +74,7 @@ Without questions: `LANGUE=en OUI=1 DOMAINE=home.lan bash debian.sh`. Other vari
 For a physical or virtual machine, with a **dedicated** Alpine 3.23 or later and a static IPv4 address already set. As root:
 
 ```sh
-sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound/main/alpine.sh)"
+sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/alpine.sh)"
 ```
 
 As long as this repository is private, copy the whole folder to the machine, then run `sh alpine.sh` in it. The questions, variables, ports to open and `keabound` commands are the same as on Debian.
@@ -83,7 +85,7 @@ As long as this repository is private, copy the whole folder to the machine, the
 | Kea | `kea-dhcp4-server` | `kea-dhcp4` |
 | Unbound log | `journalctl -u unbound` | `/var/log/unbound/unbound.log` |
 | Kea log | `journalctl -u kea-dhcp4-server` | `/var/log/messages` |
-| unbound-gui log | `journalctl -u keabound-gui` | `/var/log/keabound-gui.log` |
+| Keabound-GUI log | `journalctl -u keabound-gui` | `/var/log/keabound-gui.log` |
 
 - The Unbound and Kea versions are those of your Alpine release, often newer than Debian's.
 - `keabound update` stays on the same Alpine release. Before moving to the next one, make a backup; then run `keabound update` again, because Python changes version.
@@ -96,7 +98,7 @@ As long as this repository is private, copy the whole folder to the machine, the
 keabound dhcp on
 ```
 
-The command first looks for another IPv4 DHCP server and refuses to start if one answers. It then connects Kea to unbound-gui, Network page.
+The command first looks for another IPv4 DHCP server and refuses to start if one answers. It then connects Kea to Keabound-GUI, Network page.
 
 Reservations, networks and ranges are managed in the interface, on the Network page. They apply immediately. Other options are edited in `/etc/kea/kea-dhcp4.conf` (or `kea-dhcp6.conf`), then:
 
@@ -110,7 +112,7 @@ For IPv6, your router must tell devices to use DHCPv6 (the "Managed" flag in its
 
 ## HTTPS
 
-In the interface, Settings > Interface, HTTPS name and certificate: give the interface a name, then import your certificate or request one from Let's Encrypt ([guide](https://github.com/akoonet-projects/unbound-gui/blob/main/README.en.md)).
+In the interface, Settings > Interface, HTTPS name and certificate: give the interface a name, then import your certificate or request one from Let's Encrypt ([guide](https://github.com/akoonet-projects/keabound-gui/blob/main/README.en.md)).
 
 The HTTPS port is 443, or 8443 if 443 was already in use at installation. Open it in your firewall. To change it, edit both `PORT_HTTPS` and `PORT_TLS` in `/etc/keabound/gui.env`, then restart `keabound-gui`.
 
@@ -131,19 +133,19 @@ As root, in the container (`pct enter ID`) or on the machine:
 | `keabound password` | changes the `admin` password |
 | `keabound backup` | backs up to `/var/backups/keabound` (the last 5 are kept) |
 | `keabound restore FILE` | restores a backup |
-| `keabound update` | backs up, then updates the system, unbound-gui and Keabound |
+| `keabound update` | backs up, then updates the system, Keabound-GUI and Keabound |
 
 `keabound update FOLDER` takes the files from a folder instead of GitHub.
 
 ## Updating
 
-The interface announces new versions of unbound-gui. If one is still announced after `keabound update`, Keabound does not include it yet: it will come with its next version.
+The interface announces new versions of Keabound-GUI. If one is still announced after `keabound update`, Keabound does not include it yet: it will come with its next version.
 
-`keabound update` changes neither your Unbound configuration, nor Kea's. In `gui.env`, it only adds settings that have appeared since. Each version of Keabound installs one specific version of unbound-gui, the one it was tested with. If the new interface does not start, the previous one is put back.
+`keabound update` changes neither your Unbound configuration, nor Kea's. In `gui.env`, it only adds settings that have appeared since. Each version of Keabound installs one specific version of Keabound-GUI, the one it was tested with. If the new interface does not start, the previous one is put back.
 
-Only update unbound-gui this way: here it runs without Docker, and its own `install.sh` does not apply. Where its documentation mentions `.env` and `docker compose`, use:
+Only update Keabound-GUI this way: here it runs without Docker, and its own `install.sh` does not apply. Where its documentation mentions `.env` and `docker compose`, use:
 
-| In the unbound-gui documentation | Here |
+| In the Keabound-GUI documentation | Here |
 |---|---|
 | `.env` | `/etc/keabound/gui.env` |
 | `docker compose up -d` | `systemctl restart keabound-gui` |
@@ -163,7 +165,7 @@ Only update unbound-gui this way: here it runs without Docker, and its own `inst
 
 - Do not expose the interface or port 53 to the Internet. Only your local network is allowed to query Unbound.
 - The interface first opens over HTTP. Install a certificate in it, as described in [HTTPS](#https), or put it behind your HTTPS proxy and set `HTTPS=oui` in `gui.env`.
-- unbound-gui runs under an unprivileged account and only reaches Unbound and Kea with an SSH key restricted to its own agents.
+- Keabound-GUI runs under an unprivileged account and only reaches Unbound and Kea with an SSH key restricted to its own agents.
 - Backups contain this key: do not share them.
 
 ## Uninstalling
@@ -202,4 +204,4 @@ userdel keabound
 - **Allowed**: using Keabound at home or in your company, modifying it and sharing it for free, keeping the license text.
 - **Not allowed**: selling it, or selling a service whose value relies mainly on it, including hosting or support.
 
-This summary does not replace the [license text](LICENSE). Unbound, Kea, unbound-gui and lego each keep their own license.
+This summary does not replace the [license text](LICENSE). Unbound, Kea, Keabound-GUI and lego each keep their own license.

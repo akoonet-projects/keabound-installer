@@ -6,7 +6,9 @@ Un serveur DNS et DHCP prêt à l'emploi, pour Proxmox VE, Debian 13, Ubuntu LTS
 
 - **[Unbound](https://nlnetlabs.nl/projects/unbound/)** : résolveur DNS récursif, avec DNSSEC ;
 - **[Kea](https://www.isc.org/kea/)** : serveur DHCP, en IPv4 et, si vous le souhaitez, en IPv6 ;
-- **[unbound-gui](https://github.com/akoonet-projects/unbound-gui)** : l'interface web qui gère les deux, déjà reliée.
+- **[Keabound-GUI](https://github.com/akoonet-projects/keabound-gui)** : l'interface web qui gère les deux, déjà reliée.
+
+Ce dépôt, `keabound-installer`, installe tout, interface comprise. Si vous avez déjà vos serveurs Unbound ou Kea, prenez seulement [Keabound-GUI](https://github.com/akoonet-projects/keabound-gui).
 
 ## Avertissement
 
@@ -20,7 +22,7 @@ Il faut Proxmox VE sur un processeur amd64, avec un modèle Debian 13, Ubuntu (2
 Sur l'hôte Proxmox, en root :
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound/main/proxmox.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/proxmox.sh)"
 ```
 
 Tant que ce dépôt est privé, cette commande ne fonctionne pas : copiez tout le dossier sur l'hôte, puis lancez `bash proxmox.sh` dans ce dossier.
@@ -54,7 +56,7 @@ Pour une machine physique ou virtuelle. Il faut un Debian 13, un Ubuntu 24.04 ou
 
 ```bash
 apt install -y curl
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound/main/debian.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/debian.sh)"
 ```
 
 Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lancez `bash debian.sh` dans ce dossier.
@@ -72,7 +74,7 @@ Sans questions : `OUI=1 DOMAINE=maison.lan bash debian.sh`. Autres variables : `
 Pour une machine physique ou virtuelle, avec un Alpine 3.23 ou plus récent **dédié** et une adresse IPv4 fixe déjà réglée. En root :
 
 ```sh
-sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound/main/alpine.sh)"
+sh -c "$(wget -qO- https://raw.githubusercontent.com/akoonet-projects/keabound-installer/main/alpine.sh)"
 ```
 
 Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lancez `sh alpine.sh` dans ce dossier. Les questions, les variables, les ports à ouvrir et les commandes `keabound` sont les mêmes que sur Debian.
@@ -83,7 +85,7 @@ Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lanc
 | Kea | `kea-dhcp4-server` | `kea-dhcp4` |
 | Journal d'Unbound | `journalctl -u unbound` | `/var/log/unbound/unbound.log` |
 | Journal de Kea | `journalctl -u kea-dhcp4-server` | `/var/log/messages` |
-| Journal d'unbound-gui | `journalctl -u keabound-gui` | `/var/log/keabound-gui.log` |
+| Journal de Keabound-GUI | `journalctl -u keabound-gui` | `/var/log/keabound-gui.log` |
 
 - Les versions d'Unbound et de Kea sont celles de votre Alpine, souvent plus récentes que celles de Debian.
 - `keabound update` reste dans la même version d'Alpine. Avant de passer à la suivante, faites une sauvegarde ; relancez ensuite `keabound update`, car Python change de version.
@@ -96,7 +98,7 @@ Tant que ce dépôt est privé, copiez tout le dossier sur la machine, puis lanc
 keabound dhcp on
 ```
 
-La commande cherche d'abord un autre serveur DHCP en IPv4 et refuse de démarrer s'il en répond un. Elle relie ensuite Kea à unbound-gui, page Réseau.
+La commande cherche d'abord un autre serveur DHCP en IPv4 et refuse de démarrer s'il en répond un. Elle relie ensuite Kea à Keabound-GUI, page Réseau.
 
 Les réservations, les réseaux et les plages se gèrent dans l'interface, page Réseau. Elles s'appliquent aussitôt. Les autres options se modifient dans `/etc/kea/kea-dhcp4.conf` (ou `kea-dhcp6.conf`), puis :
 
@@ -110,7 +112,7 @@ En IPv6, c'est votre routeur qui doit indiquer aux appareils d'utiliser DHCPv6 (
 
 ## HTTPS
 
-Dans l'interface, Réglages > Interface, « Nom et certificat HTTPS » : donnez un nom à l'interface, puis importez votre certificat ou demandez-en un à Let's Encrypt ([mode d'emploi](https://github.com/akoonet-projects/unbound-gui#nom-et-certificat-https)).
+Dans l'interface, Réglages > Interface, « Nom et certificat HTTPS » : donnez un nom à l'interface, puis importez votre certificat ou demandez-en un à Let's Encrypt ([mode d'emploi](https://github.com/akoonet-projects/keabound-gui#nom-et-certificat-https)).
 
 Le port HTTPS est le 443, ou le 8443 si le 443 était déjà pris à l'installation. Ouvrez-le dans votre pare-feu. Pour le changer, modifiez à la fois `PORT_HTTPS` et `PORT_TLS` dans `/etc/keabound/gui.env`, puis redémarrez `keabound-gui`.
 
@@ -131,19 +133,19 @@ En root, dans le conteneur (`pct enter NUMÉRO`) ou sur la machine :
 | `keabound password` | change le mot de passe du compte `admin` |
 | `keabound backup` | sauvegarde dans `/var/backups/keabound` (les 5 dernières sont gardées) |
 | `keabound restore FICHIER` | remet une sauvegarde en place |
-| `keabound update` | sauvegarde, puis met à jour le système, unbound-gui et Keabound |
+| `keabound update` | sauvegarde, puis met à jour le système, Keabound-GUI et Keabound |
 
 `keabound update DOSSIER` prend les fichiers dans un dossier au lieu de GitHub.
 
 ## Mise à jour
 
-L'interface annonce les nouvelles versions d'unbound-gui. Si l'une reste annoncée après `keabound update`, Keabound ne l'a pas encore intégrée : elle arrivera avec sa prochaine version.
+L'interface annonce les nouvelles versions de Keabound-GUI. Si l'une reste annoncée après `keabound update`, Keabound ne l'a pas encore intégrée : elle arrivera avec sa prochaine version.
 
-`keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea. Dans `gui.env`, elle n'ajoute que les réglages apparus depuis. Chaque version de Keabound installe une version précise d'unbound-gui, celle avec laquelle elle a été testée. Si la nouvelle interface ne démarre pas, la précédente est remise.
+`keabound update` ne modifie ni votre configuration d'Unbound, ni celle de Kea. Dans `gui.env`, elle n'ajoute que les réglages apparus depuis. Chaque version de Keabound installe une version précise de Keabound-GUI, celle avec laquelle elle a été testée. Si la nouvelle interface ne démarre pas, la précédente est remise.
 
-Mettez unbound-gui à jour uniquement de cette façon : ici, il fonctionne sans Docker et son propre `install.sh` ne convient pas. Là où sa documentation parle de `.env` et de `docker compose`, utilisez :
+Mettez Keabound-GUI à jour uniquement de cette façon : ici, il fonctionne sans Docker et son propre `install.sh` ne convient pas. Là où sa documentation parle de `.env` et de `docker compose`, utilisez :
 
-| Dans la documentation d'unbound-gui | Ici |
+| Dans la documentation de Keabound-GUI | Ici |
 |---|---|
 | `.env` | `/etc/keabound/gui.env` |
 | `docker compose up -d` | `systemctl restart keabound-gui` |
@@ -163,7 +165,7 @@ Mettez unbound-gui à jour uniquement de cette façon : ici, il fonctionne sans 
 
 - N'exposez ni l'interface ni le port 53 sur Internet. Seul votre réseau local est autorisé à interroger Unbound.
 - L'interface s'ouvre d'abord en HTTP. Installez-y un certificat, comme indiqué dans [HTTPS](#https), ou placez-la derrière votre proxy HTTPS et mettez `HTTPS=oui` dans `gui.env`.
-- unbound-gui tourne sous un compte sans droits et ne joint Unbound et Kea que par une clé SSH limitée à ses propres agents.
+- Keabound-GUI tourne sous un compte sans droits et ne joint Unbound et Kea que par une clé SSH limitée à ses propres agents.
 - Les sauvegardes contiennent cette clé : ne les partagez pas.
 
 ## Désinstallation
@@ -202,4 +204,4 @@ userdel keabound
 - **Autorisé** : utiliser Keabound chez vous ou dans votre entreprise, le modifier et le partager gratuitement, en gardant le texte de la licence.
 - **Interdit** : le vendre, ou vendre un service dont la valeur repose surtout sur lui, y compris l'hébergement ou l'assistance.
 
-Ce résumé ne remplace pas le [texte de la licence](LICENSE). Unbound, Kea, unbound-gui et lego gardent chacun leur propre licence.
+Ce résumé ne remplace pas le [texte de la licence](LICENSE). Unbound, Kea, Keabound-GUI et lego gardent chacun leur propre licence.
